@@ -64,8 +64,8 @@ final class ConfigProgramTests: XCTestCase {
                        #"\S"#,
                        "a link title must not be blank, or Config.load would drop the saved card")
         XCTAssertEqual(links.entryFields?.first { $0.id == "url" }?.pattern,
-                       #"^https?://[^\s]+$"#,
-                       "a link address must be an http or https address")
+                       #"^https?://(?:\[[0-9A-Fa-f:.]*\]|[^\s/?#\[\]%"<>\\^`{|}]|%[0-9A-Fa-f]{2})+(?:[/?#]\S*)?$"#,
+                       "a link address must be an http or https address, with no brackets, stray percent signs or characters a host cannot hold")
         XCTAssertEqual(links.value,
                        .entries([["title": .text("Usage page"), "url": .text("https://example.com/usage")]]))
 
@@ -171,7 +171,89 @@ final class ConfigProgramTests: XCTestCase {
         XCTAssertTrue(refusal.text.contains("refreshSeconds"), "the one sentence names the field")
     }
 
+    func testGetAnswersWithStandardInputLeftOpenAndExitsZero() throws {
+        let (_, configFile, _) = try makeConfigFile()
+        // A pipe whose write end this test keeps open and never closes, as
+        // Node's execFile leaves standard input. `get` reads no input, so it
+        // must print and exit without waiting for input that never comes.
+        let input = Pipe()
+        addTeardownBlock { try? input.fileHandleForWriting.close() }
+
+        guard let result = try runWithinSeconds(
+            5, arguments: ["get", configFile.path], standardInput: input.fileHandleForReading
+        ) else { return }
+
+        XCTAssertEqual(result.status, 0)
+        XCTAssertEqual(try SettingsDocument.decode(result.output).schema, "bar-config/1")
+    }
+
+    func testSetRefusesALinkWhoseAddressBracketsAnUnreadableHostAndChangesNothing() throws {
+        let refusal = try runSetExpectingRefusal(
+            #"{"schema":"bar-config/1","values":{"links":[{"title":"A","url":"https://[bad"}]}}"#)
+
+        XCTAssertEqual(refusal.field, "links")
+        XCTAssertTrue(refusal.text.contains("links"), "the one sentence names the field")
+        XCTAssertTrue(refusal.text.contains("must be an http or https address"))
+    }
+
+    func testSetRefusesALinkWhoseAddressHasAMalformedPercentEscapeAndChangesNothing() throws {
+        let refusal = try runSetExpectingRefusal(
+            #"{"schema":"bar-config/1","values":{"links":[{"title":"A","url":"https://a%zz"}]}}"#)
+
+        XCTAssertEqual(refusal.field, "links")
+        XCTAssertTrue(refusal.text.contains("links"), "the one sentence names the field")
+        XCTAssertTrue(refusal.text.contains("must be an http or https address"))
+    }
+
+    func testSetRefusesALinkWhoseAddressUsageBarCannotReadAndChangesNothing() throws {
+        // The pattern lets this through, but URL(string:) cannot read it, so
+        // Config.load would drop the card. Set must refuse it before saving.
+        let refusal = try runSetExpectingRefusal(
+            #"{"schema":"bar-config/1","values":{"links":[{"title":"A","url":"https://ex:ample.com"}]}}"#)
+
+        XCTAssertEqual(refusal.field, "links")
+        XCTAssertTrue(refusal.text.contains("must be an http or https address"))
+    }
+
+    func testALinkAcceptedBySetIsShownByTheNextGet() throws {
+        let (_, configFile, _) = try makeConfigFile()
+        let setResult = try run(
+            arguments: ["set", configFile.path],
+            input: Data(#"{"schema":"bar-config/1","values":{"links":[{"title":"Usage","url":"https://example.com/usage?view=a%20b"}]}}"#.utf8)
+        )
+        XCTAssertEqual(setResult.status, 0)
+
+        let (getStatus, getOutput) = try run(arguments: ["get", configFile.path], input: Data())
+
+        XCTAssertEqual(getStatus, 0)
+        let document = try SettingsDocument.decode(getOutput)
+        let links = try XCTUnwrap(document.fields.first { $0.id == "links" })
+        XCTAssertEqual(links.value,
+                       .entries([["title": .text("Usage"), "url": .text("https://example.com/usage?view=a%20b")]]),
+                       "a link the set accepted is kept, so the next get shows it")
+    }
+
     // MARK: - Helpers
+
+    /// Runs the program with `standardInput` as its standard input and waits
+    /// at most `seconds` for it to exit. A program still running at the
+    /// deadline is terminated and the test fails, and nil is returned.
+    private func runWithinSeconds(
+        _ seconds: Double, arguments: [String], standardInput: FileHandle
+    ) throws -> (status: Int32, output: Data)? {
+        let (process, outputPipe) = makeProcess(arguments: arguments)
+        process.standardInput = standardInput
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
+        try process.run()
+        guard exited.wait(timeout: .now() + seconds) == .success else {
+            process.terminate()
+            XCTFail("usage-bar-config did not exit within \(Int(seconds)) seconds while standard input was left open")
+            return nil
+        }
+        let output = outputPipe.fileHandleForReading.readDataToEndOfFile()
+        return (process.terminationStatus, output)
+    }
 
     /// A `set` input whose one link has an address that is not http or
     /// https, so the `url` entry field refuses it.
@@ -223,7 +305,9 @@ final class ConfigProgramTests: XCTestCase {
             text: try XCTUnwrap(error["text"] as? String))
     }
 
-    private func run(arguments: [String], input: Data) throws -> (status: Int32, output: Data) {
+    /// The built program, ready to run with `arguments`, its standard output
+    /// piped back to the test and its standard error discarded.
+    private func makeProcess(arguments: [String]) -> (process: Process, output: Pipe) {
         let process = Process()
         process.executableURL = builtProgram
         process.arguments = arguments
@@ -231,6 +315,11 @@ final class ConfigProgramTests: XCTestCase {
         let outputPipe = Pipe()
         process.standardOutput = outputPipe
         process.standardError = FileHandle.nullDevice
+        return (process, outputPipe)
+    }
+
+    private func run(arguments: [String], input: Data) throws -> (status: Int32, output: Data) {
+        let (process, outputPipe) = makeProcess(arguments: arguments)
         if !input.isEmpty {
             let inputPipe = Pipe()
             process.standardInput = inputPipe

@@ -18,7 +18,12 @@ let settingsFile = CommandLine.arguments.dropFirst().dropFirst().first
     .map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
     ?? Config.defaultPath
 
-let input = FileHandle.standardInput.readDataToEndOfFile()
+// Only `set` reads standard input. A caller such as Node's execFile can leave
+// standard input open, and `get` must still print and exit without waiting for
+// a byte that never comes.
+let input = CommandLine.arguments.dropFirst().first == "set"
+    ? FileHandle.standardInput.readDataToEndOfFile()
+    : Data()
 let outcome = SettingsConfigCommand.run(
     arguments: CommandLine.arguments,
     input: input,

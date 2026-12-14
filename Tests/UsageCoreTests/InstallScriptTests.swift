@@ -1,9 +1,11 @@
 import XCTest
 import Foundation
 
-/// The installer seam: `install.sh` run on a temporary Mac whose Swift
-/// toolchain, codesign and launchd are stand-ins that record what install
-/// asked of them, so the live Mac is never touched.
+/// The installer seam: `install.sh` run in a temporary checkout, with Swift
+/// and bar-kit's installer standing in, so the live Mac is never touched.
+/// The stand-in bar-kit installer records the arguments it was given; the
+/// stand-in Swift accepts only `package resolve`, which leaves bar-kit's
+/// checkout where SwiftPM puts it.
 final class InstallScriptTests: XCTestCase {
     private var repoRoot: URL {
         URL(fileURLWithPath: #filePath)
@@ -12,47 +14,72 @@ final class InstallScriptTests: XCTestCase {
             .deletingLastPathComponent() // repo root
     }
 
-    func testInstallCopiesUsageBarSnapshotToLocalBin() throws {
+    func testInstallHandsTheAppAndBothCommandsToBarKitsSharedInstaller() throws {
+        let run = try runInstall()
+
+        XCTAssertEqual(run.installerArguments, [
+            "UsageBar",
+            "com.bradley-mankoff.usagebar",
+            run.checkout.path,
+            "--command", "usage-bar-snapshot",
+            "--command", "usage-bar-config",
+        ])
+    }
+
+    func testInstallCopiesNothingItselfSoTheSharedInstallerDoesAllOfIt() throws {
+        let run = try runInstall()
+
+        XCTAssertEqual(
+            try FileManager.default.contentsOfDirectory(atPath: run.home.path), [],
+            "the commands and the app come from bar-kit's installer, not from install.sh"
+        )
+    }
+
+    // MARK: - Helpers
+
+    private struct InstallRun {
+        /// The temporary Mac's home folder, which install.sh must leave empty.
+        let home: URL
+        /// The checkout install.sh ran in, whose path the installer is given.
+        let checkout: URL
+        /// The arguments the stand-in installer received, one per entry.
+        let installerArguments: [String]
+    }
+
+    /// Runs a copy of install.sh in a fresh checkout and reports what
+    /// happened. The stand-in installer writes its arguments to a record in
+    /// the temporary root and nothing else.
+    private func runInstall() throws -> InstallRun {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("usage-bar-install-\(UUID().uuidString)")
         let home = root.appendingPathComponent("home")
         let checkout = root.appendingPathComponent("checkout")
         let bin = root.appendingPathComponent("bin")
-        for folder in [
-            home.appendingPathComponent("Library/LaunchAgents"),
-            checkout,
-            bin,
-        ] {
+        for folder in [home, checkout, bin] {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         }
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
 
-        // A copy of the installer in a checkout of its own, so its build
-        // lands in the temporary Mac and never in this repository.
         try FileManager.default.copyItem(
             at: repoRoot.appendingPathComponent("install.sh"),
             to: checkout.appendingPathComponent("install.sh")
         )
-        // Swift, as far as install can tell: a release build leaves both
-        // products where SwiftPM's scratch path says.
+        let record = root.appendingPathComponent("installer-arguments.txt")
+        let standInInstaller = root.appendingPathComponent("install-bar-stand-in.sh")
+        try ("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"\(record.path)\"\n")
+            .write(to: standInInstaller, atomically: true, encoding: .utf8)
+        // `swift package resolve` leaves bar-kit's checkout in .build/checkouts,
+        // as SwiftPM does; any other Swift command means install.sh built
+        // something itself, which it must not do.
         try writeStub(
             at: bin.appendingPathComponent("swift"),
             """
-            mkdir -p .build/release
-            printf 'app-stub\\n' > .build/release/UsageBar
-            printf 'snapshot-stub\\n' > .build/release/usage-bar-snapshot
-            printf 'config-stub\\n' > .build/release/usage-bar-config
-            """
-        )
-        try writeStub(at: bin.appendingPathComponent("codesign"), "exit 0")
-        // `launchctl print` failing is install's signal that no old job is
-        // loaded, which breaks its wait loop at once.
-        try writeStub(
-            at: bin.appendingPathComponent("launchctl"),
-            """
-            case "$1" in
-              print) exit 1 ;;
-              *) exit 0 ;;
+            case "$*" in
+              "package resolve")
+                mkdir -p .build/checkouts/bar-kit/scripts
+                cp "\(standInInstaller.path)" .build/checkouts/bar-kit/scripts/install-bar.sh
+                ;;
+              *) echo "unexpected swift invocation: $*" >&2; exit 1 ;;
             esac
             """
         )
@@ -74,16 +101,11 @@ final class InstallScriptTests: XCTestCase {
             String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         )
 
-        let installed = home.appendingPathComponent(".local/bin/usage-bar-snapshot")
-        XCTAssertEqual(
-            try String(contentsOf: installed, encoding: .utf8),
-            "snapshot-stub\n"
-        )
-        let installedConfig = home.appendingPathComponent(".local/bin/usage-bar-config")
-        XCTAssertEqual(
-            try String(contentsOf: installedConfig, encoding: .utf8),
-            "config-stub\n",
-            "the installer also puts the settings program on PATH"
+        let recorded = (try? String(contentsOf: record, encoding: .utf8)) ?? ""
+        return InstallRun(
+            home: home,
+            checkout: checkout,
+            installerArguments: recorded.split(separator: "\n").map(String.init)
         )
     }
 

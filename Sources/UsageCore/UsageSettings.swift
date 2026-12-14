@@ -67,10 +67,10 @@ extension Config {
                         ),
                         SettingsField(
                             id: "url", name: "Address", kind: .text, value: .text(""),
-                            pattern: "^https?://[^\\s]+$",
+                            pattern: Self.linkAddressPattern,
                             // The plain words a refusal speaks in place of the
                             // regular expression, which it never quotes.
-                            patternText: "must be an http or https address"
+                            patternText: Self.linkAddressWording
                         ),
                     ]
                 ),
@@ -88,6 +88,7 @@ extension Config {
     public static func settingsFileData(
         for document: SettingsDocument, preservingUntouchedKeysFrom url: URL
     ) throws -> Data {
+        try checkLinkAddresses(in: document)
         var root: [String: Any] = [:]
         if let data = try? Data(contentsOf: url),
            let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
@@ -119,6 +120,32 @@ extension Config {
         }
         return try JSONSerialization.data(
             withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+    }
+
+    /// What a link address must match: an http or https scheme, a host with no
+    /// brackets except an IPv6 literal, no stray percent sign and no character a
+    /// host cannot hold, then anything but whitespace. The pattern cannot say
+    /// every address URL(string:) refuses, so `checkLinkAddresses` checks the rest.
+    fileprivate static let linkAddressPattern =
+        #"^https?://(?:\[[0-9A-Fa-f:.]*\]|[^\s/?#\[\]%"<>\\^`{|}]|%[0-9A-Fa-f]{2})+(?:[/?#]\S*)?$"#
+
+    /// The plain words both refusals of a link address speak.
+    fileprivate static let linkAddressWording = "must be an http or https address"
+
+    /// Refuses, in one plain sentence naming the links field, any link whose
+    /// address URL(string:) cannot read. Config.load drops such a link without
+    /// a word, so it must never be saved; the pattern refuses most of them
+    /// first, and this catches the rest, such as a colon that is not a port.
+    private static func checkLinkAddresses(in document: SettingsDocument) throws {
+        for field in document.fields where field.id == "links" {
+            guard case .entries(let entries) = field.value else { continue }
+            for entry in entries where URL(string: entry["url"]?.stringValue ?? "") == nil {
+                throw SettingsRefusal(
+                    field: "links",
+                    text: "The setting \"links\" has an entry where \"url\" \(linkAddressWording)."
+                )
+            }
+        }
     }
 }
 
