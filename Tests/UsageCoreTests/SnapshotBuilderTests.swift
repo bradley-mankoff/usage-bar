@@ -218,14 +218,35 @@ final class SnapshotBuilderTests: XCTestCase {
         )
         let built = build(config: makeConfig(providers: [.claude]), poll: poll)
 
-        let section = try XCTUnwrap(built.snapshot.sections.first)
-        guard case .notice(let notice) = section else {
-            return XCTFail("expected a notice section, got \(section.kind)")
-        }
+        let notice = try XCTUnwrap(
+            noticeSections(built.snapshot).first, "expected a notice section"
+        )
         XCTAssertEqual(notice.id, "claude")
         XCTAssertEqual(notice.title, "Claude")
         XCTAssertEqual(notice.color, .red)
         XCTAssertEqual(notice.text, "Claude usage returned HTTP 500")
+    }
+
+    func testClaudeFirstFailureAfterStartupIsARedNoticeInTheSnapshotNotAMissingSection() throws {
+        let kept = Claude.keepingLastGood(
+            nil, after: .failure(UsageError.http(429, "Claude usage"))
+        )
+        let built = build(config: makeConfig(providers: [.claude]), poll: Poll(claude: kept))
+
+        let notice = try XCTUnwrap(
+            noticeSections(built.snapshot).first, "expected a notice section"
+        )
+        XCTAssertEqual(notice.id, "claude")
+        XCTAssertEqual(notice.title, "Claude")
+        XCTAssertEqual(notice.color, .red)
+        XCTAssertEqual(notice.text, "Claude usage returned HTTP 429")
+    }
+
+    func testClaudeWithNoPreviousResultAndNoPollHasNoSectionInTheSnapshot() {
+        let kept = Claude.keepingLastGood(nil, after: nil)
+        let built = build(config: makeConfig(providers: [.claude]), poll: Poll(claude: kept))
+
+        XCTAssertTrue(built.snapshot.sections.isEmpty)
     }
 
     func testBankedResetsFollowTheCodexMetersAsTheirOwnSection() {
@@ -493,6 +514,14 @@ final class SnapshotBuilderTests: XCTestCase {
                 UsageWindow(id: "openai-codex:secondary_window", label: "Weekly", usedFraction: 0.31, resetsAt: nil),
             ]
         )
+    }
+
+    /// The notice sections of a Snapshot, in the order they appear.
+    private func noticeSections(_ snapshot: Snapshot) -> [NoticeSection] {
+        snapshot.sections.compactMap { section -> NoticeSection? in
+            if case .notice(let notice) = section { return notice }
+            return nil
+        }
     }
 
     private func metersSections(_ snapshot: Snapshot) -> [MetersSection] {
