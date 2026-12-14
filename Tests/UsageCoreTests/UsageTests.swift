@@ -94,6 +94,55 @@ final class UsageTests: XCTestCase {
         XCTAssertEqual(barTextAfterAPoll(nil), "12% \u{00B7} 40%")
     }
 
+    func testKeepingLastGoodReturnsTheFailedPollWhenThereIsNoPreviousResult() throws {
+        let kept = try XCTUnwrap(keptError(
+            nil, after: .failure(UsageError.http(429, "Claude usage"))
+        ), "expected the failed poll to be kept")
+        XCTAssertEqual(kept.localizedDescription, "Claude usage returned HTTP 429")
+    }
+
+    func testKeepingLastGoodKeepsThePreviousSuccessAfterAFailedPoll() throws {
+        let previous = claudeUsage(fiveHour: 0.12, weekly: 0.40)
+        let kept = try XCTUnwrap(keptUsage(
+            .success(previous), after: .failure(UsageError.http(429, "Claude usage"))
+        ), "expected the previous success to be kept")
+        XCTAssertEqual(kept, previous)
+    }
+
+    func testKeepingLastGoodReturnsTheNewSuccessWhenThePreviousResultFailed() throws {
+        let fresh = claudeUsage(fiveHour: 0.50, weekly: 0.60)
+        let kept = try XCTUnwrap(keptUsage(
+            .failure(UsageError.http(500, "Claude usage")), after: .success(fresh)
+        ), "expected the new success to be kept")
+        XCTAssertEqual(kept, fresh)
+    }
+
+    func testKeepingLastGoodReturnsTheNewSuccessWhenThePreviousResultSucceeded() throws {
+        let fresh = claudeUsage(fiveHour: 0.50, weekly: 0.60)
+        let kept = try XCTUnwrap(keptUsage(
+            .success(claudeUsage(fiveHour: 0.12, weekly: 0.40)), after: .success(fresh)
+        ), "expected the new success to be kept")
+        XCTAssertEqual(kept, fresh)
+    }
+
+    func testKeepingLastGoodReturnsANewerFailureWhenThePreviousResultFailed() throws {
+        let kept = try XCTUnwrap(keptError(
+            .failure(UsageError.http(500, "Claude usage")),
+            after: .failure(UsageError.http(429, "Claude usage"))
+        ), "expected the newer failure to be kept")
+        XCTAssertEqual(kept.localizedDescription, "Claude usage returned HTTP 429")
+    }
+
+    func testKeepingLastGoodWithNoPreviousResultAndNoPollIsNil() {
+        XCTAssertNil(Claude.keepingLastGood(nil, after: nil))
+    }
+
+    func testKeepingLastGoodReturnsNilWhenThePreviousResultFailedAndThePollIsMissing() {
+        XCTAssertNil(Claude.keepingLastGood(
+            .failure(UsageError.http(500, "Claude usage")), after: nil
+        ))
+    }
+
     func testBarShowsEllipsisBeforeTheFirstPollAndQuestionMarkWhenNoPollSucceeded() {
         let beforeFirstPoll = Claude.keepingLastGood(nil, after: nil)
         XCTAssertEqual(barText(beforeFirstPoll, firstFetchDone: false), "\u{2026}")
@@ -102,6 +151,28 @@ final class UsageTests: XCTestCase {
             nil, after: .failure(UsageError.http(500, "Claude usage"))
         )
         XCTAssertEqual(barText(firstPollFailed), "?")
+    }
+
+    /// The usage `Claude.keepingLastGood` keeps for `previous` and `poll`,
+    /// or nil when it keeps a failure or nothing.
+    private func keptUsage(
+        _ previous: Result<SubscriptionUsage, Error>?,
+        after poll: Result<SubscriptionUsage, Error>?
+    ) -> SubscriptionUsage? {
+        guard let kept = Claude.keepingLastGood(previous, after: poll) else { return nil }
+        if case .success(let usage) = kept { return usage }
+        return nil
+    }
+
+    /// The error `Claude.keepingLastGood` keeps for `previous` and `poll`,
+    /// or nil when it keeps a usage or nothing.
+    private func keptError(
+        _ previous: Result<SubscriptionUsage, Error>?,
+        after poll: Result<SubscriptionUsage, Error>?
+    ) -> Error? {
+        guard let kept = Claude.keepingLastGood(previous, after: poll) else { return nil }
+        if case .failure(let error) = kept { return error }
+        return nil
     }
 
     /// The bar text `UsageStore` would show for a stored Claude result.

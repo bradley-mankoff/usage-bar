@@ -2,7 +2,7 @@ import XCTest
 @testable import UsageCore
 
 /// A poll reads credentials only for the providers it was told to poll.
-final class RefreshTests: XCTestCase {
+final class PollerTests: XCTestCase {
     func testAConfigThatListsOnlyOpenRouterNeverReadsTheClaudeKeychain() async throws {
         let missingAuth = FileManager.default.temporaryDirectory
             .appendingPathComponent("usage-bar-auth-\(UUID().uuidString).json")
@@ -18,7 +18,7 @@ final class RefreshTests: XCTestCase {
             env: { _ in nil }
         )
 
-        let poll = await Refresh.poll(config: config, credentials: credentials)
+        let poll = await Poller.poll(config: config, credentials: credentials)
 
         XCTAssertNil(poll.claude)
         XCTAssertNil(poll.openCodeGo)

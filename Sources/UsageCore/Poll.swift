@@ -3,7 +3,16 @@ import Foundation
 /// One Codex seat's result in a poll, labeled by its login email.
 public struct SeatPoll: Sendable {
     public var email: String
+    /// The pi login name holding this seat, carried so the Snapshot can
+    /// name the seat's section by it (`codex:<login>`).
+    public var login: String
     public var result: Result<SubscriptionUsage, Error>?
+
+    public init(email: String, login: String, result: Result<SubscriptionUsage, Error>? = nil) {
+        self.email = email
+        self.login = login
+        self.result = result
+    }
 }
 
 /// The results of one poll: one entry per card the bar can draw. A provider the
@@ -13,10 +22,22 @@ public struct Poll: Sendable {
     public var openCodeGo: Result<SubscriptionUsage, Error>?
     public var openRouter: Result<OpenRouter.Credits, Error>?
     public var codexSeats: [SeatPoll]
+
+    public init(
+        claude: Result<SubscriptionUsage, Error>? = nil,
+        openCodeGo: Result<SubscriptionUsage, Error>? = nil,
+        openRouter: Result<OpenRouter.Credits, Error>? = nil,
+        codexSeats: [SeatPoll] = []
+    ) {
+        self.claude = claude
+        self.openCodeGo = openCodeGo
+        self.openRouter = openRouter
+        self.codexSeats = codexSeats
+    }
 }
 
 /// Polls the providers the config lists, reading only their credentials.
-public enum Refresh {
+public enum Poller {
     /// Polls this Mac's providers the way the app does.
     public static func poll(config: Config) async -> Poll {
         await poll(config: config, credentials: .live(config: config))
@@ -41,6 +62,7 @@ public enum Refresh {
                     group.addTask {
                         SeatPoll(
                             email: seat.email,
+                            login: seat.login,
                             result: await capture { try await Codex.fetch(seat: seat) }
                         )
                     }

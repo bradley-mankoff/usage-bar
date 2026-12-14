@@ -22,10 +22,10 @@ final class ConfigTests: XCTestCase {
         XCTAssertEqual(config.piAuthFile.path, NSHomeDirectory() + "/.pi/agent/auth.json")
     }
 
-    func testWithNoConfigFileTheBarRefreshesEveryFiveMinutes() {
+    func testWithNoConfigFileTheBarRefreshesEveryMinute() {
         let config = Config.load(from: missingConfigFile())
 
-        XCTAssertEqual(config.refreshSeconds, 300)
+        XCTAssertEqual(config.refreshSeconds, 60)
     }
 
     func testWithNoConfigFileTheBarShowsNoLink() {
@@ -57,5 +57,33 @@ final class ConfigTests: XCTestCase {
         let config = try loadConfig(#"{"refreshSeconds": 60}"#)
 
         XCTAssertEqual(config.refreshSeconds, 60)
+    }
+
+    func testARefreshSecondsBelowSixtyReadsAsSixty() throws {
+        let config = try loadConfig(#"{"refreshSeconds": 5}"#)
+
+        XCTAssertEqual(config.refreshSeconds, 60)
+    }
+
+    func testARefreshSecondsOfThirtyReadsAsSixty() throws {
+        let config = try loadConfig(#"{"refreshSeconds": 30}"#)
+
+        XCTAssertEqual(config.refreshSeconds, 60)
+    }
+
+    func testARefreshSecondsAboveAnHourReadsAsAnHour() throws {
+        let config = try loadConfig(#"{"refreshSeconds": 7200}"#)
+
+        XCTAssertEqual(config.refreshSeconds, 3600)
+    }
+
+    func testAConfigMadeInCodeWithAnIntervalAboveAnHourHoldsAnHour() {
+        let config = Config(
+            providers: [], menuBar: .claude,
+            piAuthFile: URL(fileURLWithPath: "/nonexistent/auth.json"),
+            refreshSeconds: 7200, links: []
+        )
+
+        XCTAssertEqual(config.refreshSeconds, 3600)
     }
 }

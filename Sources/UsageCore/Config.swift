@@ -13,27 +13,103 @@ public struct Config: Equatable, Sendable {
         case codex
         case openRouter = "openrouter"
 
-        /// The heading of the provider's card in the dropdown.
-        public var title: String {
-            switch self {
-            case .claude: return "Claude"
-            case .openCodeGo: return "OpenCode Go"
-            case .codex: return "Codex"
-            case .openRouter: return "OpenRouter"
+        /// Everything the Snapshot builder draws a provider by, from the
+        /// one lookup below: its card title, the windows its label reads,
+        /// the Snapshot item id each of its windows maps to, and how its
+        /// accounts are drawn. A provider is named in one case here, and
+        /// `SnapshotBuilder` reads these facts instead of switching on the
+        /// provider itself, so there is one switch on `Provider`.
+        struct Facts {
+            let title: String
+            let menuBarWindowIDs: [String]
+            /// Maps a window id as the provider reports it to the Snapshot
+            /// item id the builder (and `five_hour`/`weekly` readers) use.
+            let windowID: @Sendable (UsageWindow) -> String
+            let accounts: Accounts
+
+            /// How a provider's poll becomes accounts, and the fixed facts
+            /// each kind carries: a subscription is one account with a
+            /// fixed section id and pi logins; Codex is one account per
+            /// seat, its section id and pi login made from the seat's
+            /// login; OpenRouter is one credit-balance account.
+            enum Accounts {
+                case subscription(
+                    sectionID: String, piProviders: [String],
+                    result: @Sendable (Poll) -> Result<SubscriptionUsage, Error>?
+                )
+                case codexSeats(sectionID: @Sendable (String) -> String)
+                case credits(
+                    sectionID: String, piProviders: [String], subtitle: String,
+                    result: @Sendable (Poll) -> Result<OpenRouter.Credits, Error>?
+                )
             }
         }
+
+        var facts: Facts {
+            switch self {
+            case .claude:
+                return Facts(
+                    title: "Claude",
+                    menuBarWindowIDs: Claude.menuBarWindowIDs,
+                    windowID: { $0.id == "seven_day" ? "weekly" : $0.id },
+                    accounts: .subscription(
+                        sectionID: "claude",
+                        piProviders: ["anthropic", "claude-bridge"],
+                        result: { $0.claude }
+                    )
+                )
+            case .openCodeGo:
+                return Facts(
+                    title: "OpenCode Go",
+                    menuBarWindowIDs: OpenCodeGo.menuBarWindowIDs,
+                    windowID: { $0.id == "rolling" ? "five_hour" : $0.id },
+                    accounts: .subscription(
+                        sectionID: "opencode-go",
+                        piProviders: ["opencode-go"],
+                        result: { $0.openCodeGo }
+                    )
+                )
+            case .codex:
+                return Facts(
+                    title: "Codex",
+                    menuBarWindowIDs: Codex.menuBarWindowIDs,
+                    windowID: { Self.codexWindowID($0) },
+                    accounts: .codexSeats(sectionID: { "codex:\($0)" })
+                )
+            case .openRouter:
+                return Facts(
+                    title: "OpenRouter",
+                    menuBarWindowIDs: [OpenRouter.balanceWindowID],
+                    windowID: { $0.id },
+                    accounts: .credits(
+                        sectionID: "openrouter",
+                        piProviders: ["openrouter"],
+                        subtitle: "credits",
+                        result: { $0.openRouter }
+                    )
+                )
+            }
+        }
+
+        /// Every Codex seat's five-hour window is its primary window and
+        /// its weekly window its secondary; any other window keeps the
+        /// provider's own key, without the `openai-codex:` prefix `parse`
+        /// puts on it.
+        private static func codexWindowID(_ window: UsageWindow) -> String {
+            switch window.id {
+            case "openai-codex:primary_window": return "five_hour"
+            case "openai-codex:secondary_window": return "weekly"
+            default: return window.id.replacingOccurrences(of: "openai-codex:", with: "")
+            }
+        }
+
+        /// The heading of the provider's card in the dropdown.
+        public var title: String { facts.title }
 
         /// The windows `MenuBarLabel` makes the bar text from, in display
         /// order. Each provider names its own, next to the parser that emits
         /// them, so a renamed window cannot drift from the bar text.
-        public var menuBarWindowIDs: [String] {
-            switch self {
-            case .claude: return Claude.menuBarWindowIDs
-            case .openCodeGo: return OpenCodeGo.menuBarWindowIDs
-            case .codex: return Codex.menuBarWindowIDs
-            case .openRouter: return [OpenRouter.balanceWindowID]
-            }
-        }
+        public var menuBarWindowIDs: [String] { facts.menuBarWindowIDs }
     }
 
     /// A card that only opens a URL; it has no usage to poll.
@@ -51,6 +127,24 @@ public struct Config: Equatable, Sendable {
     /// config's `providers` replaces this list and its order.
     public static let defaultProviders: [Provider] = Provider.allCases
 
+    /// The fewest seconds between asking the providers: the Snapshot file
+    /// is read by the status page and pi's footer, so its numbers are no
+    /// more than about a minute old, and the providers are never asked
+    /// more often than that.
+    public static let minimumRefreshSeconds = 60
+
+    /// The most seconds between asking the providers: the settings window's
+    /// refresh interval runs from one minute to one hour, so the bar never
+    /// holds a longer one.
+    public static let maximumRefreshSeconds = 3600
+
+    /// The one place the interval is kept between `minimumRefreshSeconds` and
+    /// `maximumRefreshSeconds`. `init` and `load` both pass their value through
+    /// it, so the app, `usage-bar-config get` and `set` all read the same number.
+    private static func clampedRefreshSeconds(_ seconds: Int) -> Int {
+        min(max(seconds, minimumRefreshSeconds), maximumRefreshSeconds)
+    }
+
     public static var defaultPath: URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".config/usage-bar/config.json")
@@ -62,7 +156,7 @@ public struct Config: Equatable, Sendable {
             menuBar: .claude,
             piAuthFile: FileManager.default.homeDirectoryForCurrentUser
                 .appendingPathComponent(".pi/agent/auth.json"),
-            refreshSeconds: 300,
+            refreshSeconds: minimumRefreshSeconds,
             links: []
         )
     }
@@ -74,7 +168,10 @@ public struct Config: Equatable, Sendable {
     public var menuBar: Provider
     /// pi's auth.json: the OAuth tokens and API keys for pi's providers.
     public var piAuthFile: URL
-    /// How often every configured provider is polled.
+    /// How often every configured provider is polled, in seconds: from 60 to
+    /// 3600. The Snapshot file is read by the status page and pi's footer, so
+    /// its numbers are no more than about a minute old, and the providers are
+    /// never asked more often than that.
     public var refreshSeconds: Int
     /// Extra cards after the provider cards, each a title and the URL its
     /// open button opens.
@@ -87,7 +184,7 @@ public struct Config: Equatable, Sendable {
         self.providers = providers
         self.menuBar = menuBar
         self.piAuthFile = piAuthFile
-        self.refreshSeconds = refreshSeconds
+        self.refreshSeconds = Self.clampedRefreshSeconds(refreshSeconds)
         self.links = links
     }
 
@@ -110,8 +207,7 @@ public struct Config: Equatable, Sendable {
             config.piAuthFile = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         }
         if let seconds = (root["refreshSeconds"] as? NSNumber)?.intValue {
-            // A non-positive interval would make the timer fire continuously.
-            config.refreshSeconds = max(1, seconds)
+            config.refreshSeconds = Self.clampedRefreshSeconds(seconds)
         }
         if let entries = root["links"] as? [[String: Any]] {
             config.links = entries.compactMap { entry in

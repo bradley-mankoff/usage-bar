@@ -12,12 +12,17 @@ import Foundation
 public enum Codex {
     public struct Seat: Equatable, Sendable {
         public let email: String
+        /// The pi login name holding this seat (`openai-codex` or a
+        /// `codex-<name>` login), as pi's auth file keys it. The Snapshot
+        /// names the seat section by it; it is not a credential.
+        public let login: String
         public let accountId: String
         public let accessToken: String
         public let expiresAt: Date
 
-        public init(email: String, accountId: String, accessToken: String, expiresAt: Date) {
+        public init(email: String, login: String, accountId: String, accessToken: String, expiresAt: Date) {
             self.email = email
+            self.login = login
             self.accountId = accountId
             self.accessToken = accessToken
             self.expiresAt = expiresAt
@@ -58,6 +63,7 @@ public enum Codex {
             let expires = (entry["expires"] as? NSNumber)?.doubleValue ?? 0
             return Seat(
                 email: email(fromAccessToken: access) ?? provider,
+                login: provider,
                 accountId: entry["accountId"] as? String ?? "",
                 accessToken: access,
                 expiresAt: Date(timeIntervalSince1970: expires / 1000)

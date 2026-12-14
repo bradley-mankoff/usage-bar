@@ -50,15 +50,23 @@ public enum Claude {
         )
     }
 
-    /// The result to keep after a poll. A success is the only thing that
-    /// replaces the previous result: a failed request or a missing credential
-    /// keeps the last good windows, so one bad five-minute refresh does not
-    /// replace the menu bar's percentages with ?.
+    /// The result to keep after a poll. A success always replaces the
+    /// previous result. A failed request or a missing credential keeps
+    /// the last good windows when the previous result is a success, so
+    /// one bad refresh does not replace the menu bar's percentages
+    /// with ?. When there is no last good result to keep — the previous
+    /// result is nil or itself a failure — the poll's result stands as
+    /// it is: a failure stays a failure, so the menu and the Snapshot
+    /// show it as a red notice (as when Claude's first check after the
+    /// bar starts answers HTTP 429) until a check succeeds, and a nil
+    /// poll (a missing or expired sign-in) stays nil, so Claude stays
+    /// hidden.
     public static func keepingLastGood(
         _ previous: Result<SubscriptionUsage, Error>?,
         after poll: Result<SubscriptionUsage, Error>?
     ) -> Result<SubscriptionUsage, Error>? {
-        guard case .success = poll else { return previous }
+        if case .success = poll { return poll }
+        if case .success = previous { return previous }
         return poll
     }
 
