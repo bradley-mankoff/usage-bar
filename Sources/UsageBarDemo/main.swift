@@ -54,6 +54,12 @@ func demoPoll(now: Date) -> Poll {
             UsageWindow(id: "monthly", label: "Monthly", usedFraction: 0.72,
                         resetsAt: now.addingTimeInterval(20 * 86400)),
         ])),
+        gemini: .success(SubscriptionUsage(name: "Gemini", plan: nil, windows: [
+            UsageWindow(id: "five_hour", label: "5 Hour", usedFraction: 0.22,
+                        resetsAt: now.addingTimeInterval(2 * 3600)),
+            UsageWindow(id: "weekly", label: "Weekly", usedFraction: 0.47,
+                        resetsAt: now.addingTimeInterval(5 * 86400)),
+        ])),
         openRouter: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 3.37)),
         codexSeats: [
             SeatPoll(email: "a-seat@example.com", login: "codex-a", result: .success(
@@ -81,7 +87,7 @@ let demoFixedPoll = demoPoll(now: Date())
 /// fixed poll, with the config's link card last.
 func demoSnapshot(now: Date) -> Snapshot {
     let config = Config(
-        providers: [.claude, .openCodeGo, .codex, .openRouter], menuBar: .claude,
+        providers: [.claude, .openCodeGo, .gemini, .codex, .openRouter], menuBar: .claude,
         piAuthFile: URL(fileURLWithPath: "/nonexistent/auth.json"),
         refreshSeconds: 60,
         links: [Config.Link(title: "OpenAI usage",

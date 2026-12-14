@@ -10,6 +10,7 @@ public struct Config: Equatable, Sendable {
     public enum Provider: String, CaseIterable, Sendable {
         case claude
         case openCodeGo = "opencode-go"
+        case gemini
         case codex
         case openRouter = "openrouter"
 
@@ -67,6 +68,17 @@ public struct Config: Equatable, Sendable {
                         sectionID: "opencode-go",
                         piProviders: ["opencode-go"],
                         result: { $0.openCodeGo }
+                    )
+                )
+            case .gemini:
+                return Facts(
+                    title: "Gemini",
+                    menuBarWindowIDs: Gemini.menuBarWindowIDs,
+                    windowID: { $0.id },
+                    accounts: .subscription(
+                        sectionID: "gemini",
+                        piProviders: ["antigravity"],
+                        result: { $0.gemini }
                     )
                 )
             case .codex:
