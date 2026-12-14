@@ -122,12 +122,27 @@ final class ConfigProgramTests: XCTestCase {
     }
 
     func testSetRefusesALinkWhoseAddressIsNotHttpOrHttpsAndChangesNothing() throws {
-        let refusal = try runSetExpectingRefusal(
-            #"{"schema":"bar-config/1","values":{"links":[{"title":"Bad","url":"ftp://example.com"}]}}"#)
+        let refusal = try runSetExpectingRefusal(Self.linkWithFtpAddress)
 
         XCTAssertEqual(refusal.field, "links")
         XCTAssertTrue(refusal.text.contains("links"), "the one sentence names the field")
         XCTAssertTrue(refusal.text.contains("url"), "and the entry field inside it")
+    }
+
+    func testALinkAddressRefusalSaysItMustBeHttpOrHttpsInPlainWords() throws {
+        let refusal = try runSetExpectingRefusal(Self.linkWithFtpAddress)
+
+        XCTAssertTrue(refusal.text.contains("must be an http or https address"),
+                      "the refusal speaks the address field's own plain words")
+    }
+
+    func testALinkAddressRefusalQuotesNoRegularExpression() throws {
+        let refusal = try runSetExpectingRefusal(Self.linkWithFtpAddress)
+
+        XCTAssertFalse(refusal.text.contains("https?"),
+                       "the regular expression is never quoted in a refusal")
+        XCTAssertFalse(refusal.text.contains(#"[^\s]"#),
+                       "the regular expression is never quoted in a refusal")
     }
 
     func testSetRefusesALinkWithAnEmptyTitleAndChangesNothing() throws {
@@ -157,6 +172,11 @@ final class ConfigProgramTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    /// A `set` input whose one link has an address that is not http or
+    /// https, so the `url` entry field refuses it.
+    private static let linkWithFtpAddress =
+        #"{"schema":"bar-config/1","values":{"links":[{"title":"Bad","url":"ftp://example.com"}]}}"#
 
     /// Runs `set` with `input` against a fresh settings file and checks the
     /// refusal every bad value shares: exit 1, one plain sentence, and the

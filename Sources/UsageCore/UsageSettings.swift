@@ -67,7 +67,10 @@ extension Config {
                         ),
                         SettingsField(
                             id: "url", name: "Address", kind: .text, value: .text(""),
-                            pattern: "^https?://[^\\s]+$"
+                            pattern: "^https?://[^\\s]+$",
+                            // The plain words a refusal speaks in place of the
+                            // regular expression, which it never quotes.
+                            patternText: "must be an http or https address"
                         ),
                     ]
                 ),

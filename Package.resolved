@@ -5,8 +5,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/bradley-mankoff/bar-kit.git",
       "state" : {
-        "revision" : "cfa4820322d984160f47c9bc1222ce5c1cbba13e",
-        "version" : "0.1.0"
+        "revision" : "15d93f42de2618ade0e8fb50128e35a43ccf1b9d",
+        "version" : "0.1.2"
       }
     }
   ],

@@ -18,13 +18,11 @@ import BarSnapshot
 ///
 /// The file is written from `UsageSnapshot.encodedData()`, usage-bar's
 /// full document including each section's `piProviders`, which pi's
-/// footer needs and bar-kit v0.1.0's typed `SnapshotFile.write` cannot
-/// carry. bar-kit is adding a public writer for an encoded document
-/// (`SnapshotFile.write(encoded:forSource:)`, to be released as v0.1.1);
-/// until that ships, this module writes the bytes itself the way
-/// bar-kit's writer does: a temporary file beside the Snapshot file,
-/// renamed over it whole, so a reader only ever sees a complete file.
-/// When v0.1.1 is out, switch to it and delete this write.
+/// footer needs and bar-kit's typed `SnapshotFile.write(_:)` cannot
+/// carry. It goes through bar-kit's `SnapshotFile.write(encoded:forSource:)`
+/// (bar-kit v0.1.1 and later), which checks the bytes are a Snapshot for
+/// this Source and replaces the file whole, so a reader only ever sees a
+/// complete file. This module has no writer of its own for the file.
 ///
 /// A failed write never stops the held results reaching the caller: it
 /// is reported separately in the outcome (see `Outcome.writeError`), so
@@ -212,22 +210,14 @@ public actor SnapshotRefresher {
     }
 
     /// Replaces the Snapshot file whole with the built Snapshot's encoded
-    /// document: the state folder is created when missing, the bytes go
-    /// to a temporary file beside the Snapshot file, and that file is
-    /// renamed over it, leaving no temporary behind. See the type's note
-    /// on bar-kit v0.1.1's forthcoming encoded writer.
+    /// document through bar-kit's writer, which creates the state folder
+    /// when missing and leaves no temporary file behind (see the type's
+    /// note). A refusal or a failed write is thrown to the caller, which
+    /// reports it in the outcome.
     private func writeWhole(_ usageSnapshot: UsageSnapshot) throws {
-        let destination = snapshotFile.url(forSource: usageSnapshot.snapshot.source)
-        let folder = destination.deletingLastPathComponent()
-        try FileManager.default.createDirectory(
-            at: folder, withIntermediateDirectories: true)
-        let temporary = folder.appendingPathComponent(
-            ".\(destination.lastPathComponent).tmp-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: temporary) }
-        try usageSnapshot.encodedData().write(to: temporary, options: [.withoutOverwriting])
-        guard rename(temporary.path, destination.path) == 0 else {
-            let failure = Int(errno)
-            throw NSError(domain: NSPOSIXErrorDomain, code: failure)
-        }
+        try snapshotFile.write(
+            encoded: usageSnapshot.encodedData(),
+            forSource: usageSnapshot.snapshot.source
+        )
     }
 }
