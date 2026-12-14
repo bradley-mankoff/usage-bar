@@ -18,7 +18,14 @@ let package = Package(
             dependencies: [.product(name: "BarSnapshot", package: "bar-kit")],
             path: "Sources/UsageCore"
         ),
-        .executableTarget(name: "UsageBar", dependencies: ["UsageCore"], path: "Sources/UsageBar"),
+        .executableTarget(
+            name: "UsageBar",
+            dependencies: [
+                "UsageCore",
+                .product(name: "BarSnapshot", package: "bar-kit"),
+            ],
+            path: "Sources/UsageBar"
+        ),
         // The snapshot program: one fresh poll printed as one Bar Snapshot.
         // It links UsageCore and bar-kit's Foundation-only BarSnapshot,
         // never SwiftUI, so it starts without a window server.

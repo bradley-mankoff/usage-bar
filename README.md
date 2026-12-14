@@ -5,8 +5,16 @@ balance is used. With no configuration its label is Claude's five-hour then week
 its menu holds one card per provider that has a credential on this Mac: Claude, every ChatGPT
 (Codex) seat, OpenCode Go and OpenRouter. It reads every credential from where pi
 (by default `~/.pi/agent/auth.json`) and Claude Code (the login Keychain item
-`Claude Code-credentials`) already keep it, never refreshes or writes one, and refreshes every
-five minutes. A provider with no credential, or whose sign-in has expired, is hidden rather
+`Claude Code-credentials`) already keep it, never refreshes or writes one, and polls them once
+a minute. After every refresh the running app saves what its menu shows as one Bar Snapshot
+to `~/.local/state/bars/usage-bar.json`, so the status page and pi's footer read the same
+numbers without asking the providers again: it refreshes every 15 seconds while someone is
+looking (the menu is open, or the status page's wanted marker is under a minute old) and
+every 60 seconds otherwise, asks the providers no more than once per `refreshSeconds`, and
+writes the same results again in between so the file's `generatedAt` stays fresh. The menu's
+Refresh button asks the providers at once when tapped, even inside `refreshSeconds`; the
+menu's "Updated" time is when the providers were last asked, never when the file was
+rewritten. A provider with no credential, or whose sign-in has expired, is hidden rather
 than shown as an error. A config file can choose the providers, the menu bar label, the pi
 auth file, the refresh interval and extra link cards; see [Configuration](#configuration).
 
@@ -29,7 +37,7 @@ To remove it, run `launchctl bootout gui/$(id -u)/com.bradley-mankoff.usagebar`,
 
 usage-bar reads `~/.config/usage-bar/config.json` when it launches. Every key is optional:
 without a file the bar shows every provider that has a credential, labels itself with Claude,
-reads pi's auth file and refreshes every five minutes. Edit the file, then restart the bar;
+reads pi's auth file and refreshes every minute. Edit the file, then restart the bar;
 it is not watched while running.
 
 | Key | Default | Meaning |
@@ -37,7 +45,7 @@ it is not watched while running.
 | `providers` | `["claude", "opencode-go", "codex", "openrouter"]` | The providers to poll, in the order their cards appear in the menu. Only these providers are polled and only their credentials are read. Codex draws one card per seat. An empty list shows no provider cards. |
 | `menuBar` | `"claude"` | Which provider's windows the menu bar label shows, using that provider's first two windows: Claude's five-hour then weekly, OpenCode Go's rolling then weekly, the first Codex seat's five-hour then weekly, or OpenRouter's share of its credits used. If that provider is not in `providers`, the label shows `?`. |
 | `piAuthFile` | `"~/.pi/agent/auth.json"` | pi's auth file: the OAuth logins and API keys the bar reads for Claude, Codex, OpenCode Go and OpenRouter. The Claude Code Keychain item is still read when `claude` is polled. |
-| `refreshSeconds` | `300` | How often the configured providers are polled, in seconds. |
+| `refreshSeconds` | `60` | How often the configured providers are polled, in seconds. Never below 60. The menu's Refresh button polls at once when tapped, whatever this says. |
 | `links` | `[]` | Extra cards after the provider cards. Each entry has a `title` and a `url`, and the card's Open button opens the URL in the default browser. |
 
 A config that pins every key and adds a link card:
@@ -47,7 +55,7 @@ A config that pins every key and adds a link card:
   "providers": ["claude", "opencode-go", "codex", "openrouter"],
   "menuBar": "claude",
   "piAuthFile": "~/.pi/agent/auth.json",
-  "refreshSeconds": 300,
+  "refreshSeconds": 60,
   "links": [
     {"title": "OpenAI usage", "url": "https://platform.openai.com/usage"}
   ]

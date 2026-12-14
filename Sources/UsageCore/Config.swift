@@ -51,6 +51,12 @@ public struct Config: Equatable, Sendable {
     /// config's `providers` replaces this list and its order.
     public static let defaultProviders: [Provider] = Provider.allCases
 
+    /// The fewest seconds between asking the providers: the Snapshot file
+    /// is read by the status page and pi's footer, so its numbers are no
+    /// more than about a minute old, and the providers are never asked
+    /// more often than that.
+    public static let minimumRefreshSeconds = 60
+
     public static var defaultPath: URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".config/usage-bar/config.json")
@@ -62,7 +68,7 @@ public struct Config: Equatable, Sendable {
             menuBar: .claude,
             piAuthFile: FileManager.default.homeDirectoryForCurrentUser
                 .appendingPathComponent(".pi/agent/auth.json"),
-            refreshSeconds: 300,
+            refreshSeconds: minimumRefreshSeconds,
             links: []
         )
     }
@@ -74,7 +80,10 @@ public struct Config: Equatable, Sendable {
     public var menuBar: Provider
     /// pi's auth.json: the OAuth tokens and API keys for pi's providers.
     public var piAuthFile: URL
-    /// How often every configured provider is polled.
+    /// How often every configured provider is polled, in seconds. Never
+    /// below 60: the Snapshot file is read by the status page and pi's
+    /// footer, so its numbers are no more than about a minute old, and
+    /// the providers are never asked more often than that.
     public var refreshSeconds: Int
     /// Extra cards after the provider cards, each a title and the URL its
     /// open button opens.
@@ -87,7 +96,7 @@ public struct Config: Equatable, Sendable {
         self.providers = providers
         self.menuBar = menuBar
         self.piAuthFile = piAuthFile
-        self.refreshSeconds = refreshSeconds
+        self.refreshSeconds = max(Self.minimumRefreshSeconds, refreshSeconds)
         self.links = links
     }
 
@@ -110,8 +119,8 @@ public struct Config: Equatable, Sendable {
             config.piAuthFile = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         }
         if let seconds = (root["refreshSeconds"] as? NSNumber)?.intValue {
-            // A non-positive interval would make the timer fire continuously.
-            config.refreshSeconds = max(1, seconds)
+            // Never below a minute, whatever the file says.
+            config.refreshSeconds = max(Self.minimumRefreshSeconds, seconds)
         }
         if let entries = root["links"] as? [[String: Any]] {
             config.links = entries.compactMap { entry in

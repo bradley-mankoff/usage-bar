@@ -36,6 +36,10 @@ struct ContentView: View {
             Divider()
             footer
         }
+        // The menu being open is half of bar-kit's Looking signal, so the
+        // schedule refreshes every 15 seconds while it is showing.
+        .onAppear { store.setMenuOpen(true) }
+        .onDisappear { store.setMenuOpen(false) }
     }
 
     private var footer: some View {
@@ -44,7 +48,9 @@ struct ContentView: View {
                 .font(.caption)
                 .foregroundColor(.secondary)
             Spacer()
-            Button("Refresh") { store.refresh() }
+            // The person's own tap asks the providers at once, even
+            // inside refreshSeconds; the limit binds the schedule.
+            Button("Refresh") { Task { await store.refresh(forceAsk: true) } }
             Button("Quit") { NSApp.terminate(nil) }
         }
         .padding(8)
