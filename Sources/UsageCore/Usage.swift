@@ -54,6 +54,7 @@ public enum UsageError: LocalizedError {
     case http(Int, String)
     case reauth(String)
     case badResponse(String)
+    case timedOut(String)
 
     public var errorDescription: String? {
         switch self {
@@ -61,6 +62,7 @@ public enum UsageError: LocalizedError {
         case .http(let status, let what): return "\(what) returned HTTP \(status)"
         case .reauth(let what): return "\(what) sign-in expired \u{2014} sign this seat in again"
         case .badResponse(let what): return "Could not read the \(what) response"
+        case .timedOut(let what): return "\(what) timed out"
         }
     }
 }

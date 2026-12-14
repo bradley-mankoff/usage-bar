@@ -7,7 +7,7 @@ final class ConfigTests: XCTestCase {
     func testWithNoConfigFileEveryProviderIsPolledInItsUsualOrder() {
         let config = Config.load(from: missingConfigFile())
 
-        XCTAssertEqual(config.providers, [.claude, .openCodeGo, .codex, .openRouter])
+        XCTAssertEqual(config.providers, [.claude, .openCodeGo, .gemini, .codex, .openRouter])
     }
 
     func testWithNoConfigFileTheBarLabelsItselfWithClaude() {

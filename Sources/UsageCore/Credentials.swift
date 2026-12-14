@@ -11,28 +11,55 @@ import Foundation
 struct Credentials: @unchecked Sendable {
     /// Every entry in the configured pi auth.json, keyed by provider name.
     let piAuth: [String: [String: Any]]
+    /// Where the Gemini provider may find Google's `agy` program, in
+    /// search order; never the shell's PATH, which the login job does not
+    /// have. A test puts its stand-in agy here.
+    let agyExecutableCandidates: [URL]
+    /// How long one `agy usage --json` run may take.
+    let agyUsageTimeout: TimeInterval
     private let readKeychain: (String) -> String?
     private let readEnv: (String) -> String?
 
     init(
         piAuth: [String: [String: Any]],
         keychain: @escaping (String) -> String?,
-        env: @escaping (String) -> String?
+        env: @escaping (String) -> String?,
+        agyExecutableCandidates: [URL] = Credentials.liveAgyCandidates,
+        agyUsageTimeout: TimeInterval = Gemini.usageTimeout
     ) {
         self.piAuth = piAuth
         self.readKeychain = keychain
         self.readEnv = env
+        self.agyExecutableCandidates = agyExecutableCandidates
+        self.agyUsageTimeout = agyUsageTimeout
+    }
+
+    /// Where agy is found on this Mac: Google's installer puts it in
+    /// `~/.local/bin`, Homebrew in `/opt/homebrew/bin`, in that order.
+    static var liveAgyCandidates: [URL] {
+        [
+            FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent(".local/bin/agy"),
+            URL(fileURLWithPath: "/opt/homebrew/bin/agy"),
+        ]
     }
 
     /// This Mac's credentials, from the config's pi auth file, the login
     /// Keychain and the environment. A test stands in for the Keychain and the
-    /// environment so it can see which reads happen.
+    /// environment so it can see which reads happen, and puts its stand-in
+    /// agy among `agyExecutableCandidates`.
     static func live(
         config: Config,
         keychain: @escaping (String) -> String? = Credentials.keychain,
-        env: @escaping (String) -> String? = { ProcessInfo.processInfo.environment[$0] }
+        env: @escaping (String) -> String? = { ProcessInfo.processInfo.environment[$0] },
+        agyExecutableCandidates: [URL] = Credentials.liveAgyCandidates,
+        agyUsageTimeout: TimeInterval = Gemini.usageTimeout
     ) -> Credentials {
-        Credentials(piAuth: piAuth(at: config.piAuthFile), keychain: keychain, env: env)
+        Credentials(
+            piAuth: piAuth(at: config.piAuthFile), keychain: keychain, env: env,
+            agyExecutableCandidates: agyExecutableCandidates,
+            agyUsageTimeout: agyUsageTimeout
+        )
     }
 
     /// Every entry in a pi auth.json. pi refreshes its OAuth entries whenever

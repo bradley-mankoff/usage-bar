@@ -20,17 +20,20 @@ public struct SeatPoll: Sendable {
 public struct Poll: Sendable {
     public var claude: Result<SubscriptionUsage, Error>?
     public var openCodeGo: Result<SubscriptionUsage, Error>?
+    public var gemini: Result<SubscriptionUsage, Error>?
     public var openRouter: Result<OpenRouter.Credits, Error>?
     public var codexSeats: [SeatPoll]
 
     public init(
         claude: Result<SubscriptionUsage, Error>? = nil,
         openCodeGo: Result<SubscriptionUsage, Error>? = nil,
+        gemini: Result<SubscriptionUsage, Error>? = nil,
         openRouter: Result<OpenRouter.Credits, Error>? = nil,
         codexSeats: [SeatPoll] = []
     ) {
         self.claude = claude
         self.openCodeGo = openCodeGo
+        self.gemini = gemini
         self.openRouter = openRouter
         self.codexSeats = codexSeats
     }
@@ -49,6 +52,9 @@ public enum Poller {
         }
         async let go = optionalResult(.openCodeGo, in: config) {
             try await OpenCodeGo.fetch(credentials: credentials)
+        }
+        async let gemini = optionalResult(.gemini, in: config) {
+            try await Gemini.fetch(credentials: credentials)
         }
         async let credits = optionalResult(.openRouter, in: config) {
             try await OpenRouter.fetch(credentials: credentials)
@@ -74,6 +80,7 @@ public enum Poller {
         return Poll(
             claude: await claude,
             openCodeGo: await go,
+            gemini: await gemini,
             openRouter: await credits,
             codexSeats: seats.sorted { $0.email < $1.email }
         )

@@ -204,6 +204,7 @@ public actor SnapshotRefresher {
             let fresh = await self.poll(configAtAsk)
             self.held.claude = Claude.keepingLastGood(self.held.claude, after: fresh.claude)
             self.held.openCodeGo = fresh.openCodeGo
+            self.held.gemini = fresh.gemini
             self.held.openRouter = fresh.openRouter
             self.held.codexSeats = fresh.codexSeats
             self.lastPolledAt = now
