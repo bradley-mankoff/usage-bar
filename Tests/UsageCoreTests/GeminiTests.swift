@@ -109,7 +109,7 @@ final class GeminiTests: XCTestCase {
         XCTAssertEqual(usage.windows.first?.usedFraction ?? -1, 0.5, accuracy: 1e-9)
     }
 
-    func testPlanNameIsShownWhenAgyReportsOne() throws {
+    func testPlanNameIsShownWhenAgyReportsOneAtTheRoot() throws {
         let usage = try Gemini.parse(Data("""
         {"plan_tier":"Google AI Pro","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[
           {"window":"weekly","remaining_fraction":0.5}]}]}}}
@@ -121,7 +121,7 @@ final class GeminiTests: XCTestCase {
     // MARK: - Hiding and failures through the poller, with a stand-in agy
 
     func testDefaultAgyLocationsAreHomeLocalBinThenHomebrew() {
-        XCTAssertEqual(Credentials.liveAgyCandidates.map(\.path), [
+        XCTAssertEqual(Gemini.liveAgyCandidates.map(\.path), [
             NSHomeDirectory() + "/.local/bin/agy",
             "/opt/homebrew/bin/agy",
         ])
@@ -194,33 +194,64 @@ final class GeminiTests: XCTestCase {
         XCTAssertNotNil(pollFailure(poll), "expected output over the cap to show as an error, not a hidden card")
     }
 
-    func testStandInSeesClosedStdinAutoUpdateOffAndUsageArguments() async throws {
+    func testStandInAtTheSecondCandidateAnswersWhenTheFirstIsMissing() async throws {
         let run = try await recordedRun()
 
         XCTAssertEqual(try run.poll.gemini?.get().windows.map(\.id), ["weekly"],
                        "the stand-in at the second candidate answered")
-        XCTAssertEqual(try String(contentsOf: run.record.appendingPathComponent("env.txt"), encoding: .utf8), "true")
-        XCTAssertEqual(try String(contentsOf: run.record.appendingPathComponent("stdin.txt"), encoding: .utf8), "")
+    }
+
+    func testStandInSeesClosedStandardInput() async throws {
+        let run = try await recordedRun()
+
+        XCTAssertEqual(try recordedText("stdin.txt", in: run.record), "")
+    }
+
+    func testStandInSeesAutoUpdateDisabledInTheEnvironment() async throws {
+        let run = try await recordedRun()
+
+        XCTAssertEqual(try recordedText("env.txt", in: run.record), "true")
+    }
+
+    func testStandInSeesTheUsageArguments() async throws {
+        let run = try await recordedRun()
+
         XCTAssertEqual(
-            try String(contentsOf: run.record.appendingPathComponent("args.txt"), encoding: .utf8)
+            try recordedText("args.txt", in: run.record)
                 .split(separator: "\n").map(String.init),
             ["usage", "--json"])
     }
 
-    func testStandInRunsInAPrivateTemporaryFolderThatIsRemovedAfterwards() async throws {
+    func testStandInRunsInATemporaryFolder() async throws {
         let run = try await recordedRun()
 
-        let cwd = try String(contentsOf: run.record.appendingPathComponent("cwd.txt"), encoding: .utf8)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let cwd = try recordedWorkingFolder(in: run.record)
         let temporary = FileManager.default.temporaryDirectory.path
         XCTAssertTrue(cwd.hasPrefix(temporary) || cwd.hasPrefix("/private" + temporary),
                       "the working folder \(cwd) is under the temporary folder")
+    }
+
+    func testStandInWorkingFolderIsNotTheFolderHoldingTheStandIn() async throws {
+        let run = try await recordedRun()
+
+        let cwd = try recordedWorkingFolder(in: run.record)
         XCTAssertNotEqual(cwd, run.folder.path)
+    }
+
+    func testStandInWorkingFolderIsPrivate() async throws {
+        let run = try await recordedRun()
+
         XCTAssertEqual(
-            try String(contentsOf: run.record.appendingPathComponent("mode.txt"), encoding: .utf8)
+            try recordedText("mode.txt", in: run.record)
                 .trimmingCharacters(in: .whitespacesAndNewlines), "700")
+    }
+
+    func testStandInWorkingFolderIsRemovedAfterwards() async throws {
+        let run = try await recordedRun()
+
+        let cwd = try recordedWorkingFolder(in: run.record)
         XCTAssertFalse(FileManager.default.fileExists(atPath: cwd),
-                       "the private working folder is removed afterwards")
+                       "the working folder \(cwd) is removed afterwards")
     }
 
     // MARK: - Config and Snapshot
@@ -275,6 +306,18 @@ final class GeminiTests: XCTestCase {
         let poll = await pollGemini(
             agyCandidates: [folder.appendingPathComponent("missing/agy"), agy], timeout: 5)
         return (folder: folder, record: record, poll: poll)
+    }
+
+    /// One record file's text, exactly as the recording stand-in wrote it.
+    private func recordedText(_ fileName: String, in record: URL) throws -> String {
+        try String(contentsOf: record.appendingPathComponent(fileName), encoding: .utf8)
+    }
+
+    /// The working folder the recording stand-in ran in, without the
+    /// newline `pwd` writes after it.
+    private func recordedWorkingFolder(in record: URL) throws -> String {
+        try recordedText("cwd.txt", in: record)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Polls only Gemini, with `agyExecutableCandidates` standing in for

@@ -24,8 +24,8 @@ struct Credentials: @unchecked Sendable {
         piAuth: [String: [String: Any]],
         keychain: @escaping (String) -> String?,
         env: @escaping (String) -> String?,
-        agyExecutableCandidates: [URL] = Credentials.liveAgyCandidates,
-        agyUsageTimeout: TimeInterval = Gemini.usageTimeout
+        agyExecutableCandidates: [URL],
+        agyUsageTimeout: TimeInterval
     ) {
         self.piAuth = piAuth
         self.readKeychain = keychain
@@ -34,25 +34,18 @@ struct Credentials: @unchecked Sendable {
         self.agyUsageTimeout = agyUsageTimeout
     }
 
-    /// Where agy is found on this Mac: Google's installer puts it in
-    /// `~/.local/bin`, Homebrew in `/opt/homebrew/bin`, in that order.
-    static var liveAgyCandidates: [URL] {
-        [
-            FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent(".local/bin/agy"),
-            URL(fileURLWithPath: "/opt/homebrew/bin/agy"),
-        ]
-    }
-
     /// This Mac's credentials, from the config's pi auth file, the login
     /// Keychain and the environment. A test stands in for the Keychain and the
     /// environment so it can see which reads happen, and puts its stand-in
-    /// agy among `agyExecutableCandidates`.
+    /// agy among `agyExecutableCandidates` with a short `agyUsageTimeout`.
+    /// Gemini.swift defines the defaults for those two settings. This
+    /// method is the only place that names them as defaults: `init`
+    /// requires every setting, so the defaults cannot be written twice.
     static func live(
         config: Config,
         keychain: @escaping (String) -> String? = Credentials.keychain,
         env: @escaping (String) -> String? = { ProcessInfo.processInfo.environment[$0] },
-        agyExecutableCandidates: [URL] = Credentials.liveAgyCandidates,
+        agyExecutableCandidates: [URL] = Gemini.liveAgyCandidates,
         agyUsageTimeout: TimeInterval = Gemini.usageTimeout
     ) -> Credentials {
         Credentials(

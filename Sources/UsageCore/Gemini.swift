@@ -11,9 +11,16 @@ public enum Gemini {
     /// How long one agy run may take before it is stopped.
     static let usageTimeout: TimeInterval = 90
 
-    /// The two windows the menu bar shows, in display order: the five-hour
-    /// then the weekly, like the other plans'.
-    static let menuBarWindowIDs = ["five_hour", "weekly"]
+    /// Where agy is found on this Mac: Google's installer puts it in
+    /// `~/.local/bin`, Homebrew in `/opt/homebrew/bin`, in that order;
+    /// never the shell's PATH, which the login job does not have.
+    static var liveAgyCandidates: [URL] {
+        [
+            FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent(".local/bin/agy"),
+            URL(fileURLWithPath: "/opt/homebrew/bin/agy"),
+        ]
+    }
 
     /// One window shown: its Snapshot id, its card label, and the
     /// `window` values agy may spell it by.
@@ -31,6 +38,12 @@ public enum Gemini {
         WindowSpec(id: "five_hour", label: "5 Hour", spellings: ["five_hour", "5h"]),
         WindowSpec(id: "weekly", label: "Weekly", spellings: ["weekly"]),
     ]
+
+    /// The two windows the menu bar shows, in display order: the five-hour
+    /// then the weekly, like the other plans'. Derived from `windows`,
+    /// next to the parser that emits them, so a renamed window cannot
+    /// drift from the bar text.
+    static let menuBarWindowIDs = windows.prefix(2).map(\.id)
 
     /// Runs `agy usage --json` once, as a bounded subprocess in a private
     /// temporary working folder (closed standard input, auto-update off,
@@ -232,7 +245,7 @@ public enum Gemini {
         }
         return SubscriptionUsage(
             name: "Gemini",
-            plan: plan(in: root, group: group),
+            plan: plan(in: root),
             windows: windows
         )
     }
@@ -294,20 +307,14 @@ public enum Gemini {
         return date
     }
 
-    /// The plan name agy reports, if it reports one. agy names a plan's
-    /// tier `plan_tier`; the captured usage output reports none, so no
-    /// other key is guessed at.
-    private static func plan(
-        in root: [String: Any], group: [String: Any]
-    ) -> String? {
-        for source in [root, commandData(in: root), group] {
-            if let value = source?["plan_tier"] as? String,
-               !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            {
-                return value
-            }
-        }
-        return nil
+    /// The plan name agy reports, if it reports one: a `plan_tier` at
+    /// the root of the output, the one place read. The captured usage
+    /// output reports none, so no other place or key is guessed at.
+    private static func plan(in root: [String: Any]) -> String? {
+        guard let value = root["plan_tier"] as? String,
+              !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return nil }
+        return value
     }
 
     /// The error for agy output that cannot be used: no Gemini sign-in
