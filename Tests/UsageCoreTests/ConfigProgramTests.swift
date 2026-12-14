@@ -1,6 +1,7 @@
 import XCTest
 import Foundation
 import BarSnapshot
+import UsageCore
 
 /// The built `usage-bar-config` program, run as the status page's settings
 /// window runs it: `get` prints the settings in bar-config/1, `set` checks
@@ -73,36 +74,94 @@ final class ConfigProgramTests: XCTestCase {
                        "the sign-in file path is never printed as a field")
     }
 
-    func testSetWithGoodValuesForASubsetPrintsNewDocumentAndRewritesFileKeepingUntouchedKeys() throws {
-        let (folder, configFile, authPath) = try makeConfigFile()
+    func testSetWithGoodValuesExitsZero() throws {
+        let saved = try runGoodSet()
 
-        let (status, output) = try run(
+        XCTAssertEqual(saved.status, 0)
+    }
+
+    func testSetPrintsTheLabelProviderItWasGiven() throws {
+        let saved = try runGoodSet()
+
+        let printed = try SettingsDocument.decode(saved.output)
+        XCTAssertEqual(printed.fields.first { $0.id == "labelProvider" }?.value, .choice("claude"))
+    }
+
+    func testSetPrintsTheRefreshIntervalItWasGiven() throws {
+        let saved = try runGoodSet()
+
+        let printed = try SettingsDocument.decode(saved.output)
+        XCTAssertEqual(printed.fields.first { $0.id == "refreshSeconds" }?.value, .number(600))
+    }
+
+    func testSetPrintsAnUntouchedFieldWithItsValue() throws {
+        let saved = try runGoodSet()
+
+        let printed = try SettingsDocument.decode(saved.output)
+        XCTAssertEqual(printed.fields.first { $0.id == "providers" }?.value,
+                       .choices(["codex", "claude"]), "an untouched field keeps its value")
+    }
+
+    func testSetWritesTheLabelProviderAsMenuBar() throws {
+        let saved = try runGoodSet()
+
+        XCTAssertEqual(try savedRoot(saved)["menuBar"] as? String, "claude")
+    }
+
+    func testSetWritesTheRefreshIntervalInTheFile() throws {
+        let saved = try runGoodSet()
+
+        XCTAssertEqual((try savedRoot(saved)["refreshSeconds"] as? NSNumber)?.intValue, 600)
+    }
+
+    func testSetKeepsTheProvidersKeyInTheFile() throws {
+        let saved = try runGoodSet()
+
+        XCTAssertEqual(try savedRoot(saved)["providers"] as? [String], ["codex", "claude"])
+    }
+
+    func testSetKeepsTheSignInPathInTheFile() throws {
+        let saved = try runGoodSet()
+
+        XCTAssertEqual(try savedRoot(saved)["piAuthFile"] as? String, saved.authPath,
+                       "the sign-in path is kept untouched")
+    }
+
+    func testSetKeepsAKeyNoFieldManagesInTheFile() throws {
+        let saved = try runGoodSet()
+
+        XCTAssertEqual(try savedRoot(saved)["customKey"] as? String, "keep-me",
+                       "a key no field manages is kept untouched")
+    }
+
+    func testSetKeepsTheLinkCardsInTheFile() throws {
+        let saved = try runGoodSet()
+
+        let links = try XCTUnwrap(try savedRoot(saved)["links"] as? [[String: Any]])
+        XCTAssertEqual(links.first?["title"] as? String, "Usage page")
+        XCTAssertEqual(links.first?["url"] as? String, "https://example.com/usage")
+    }
+
+    func testSetLeavesNoTemporaryFileBehind() throws {
+        let saved = try runGoodSet()
+
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: saved.folder.path).sorted(),
+                       ["config.json"], "the atomic rewrite leaves no temporary file behind")
+    }
+
+    func testSetWithOnlyTheLabelProviderKeepsTheRefreshIntervalTheBarRunsWith() throws {
+        // A settings file written by hand with 7200 seconds: the bar runs at the
+        // most an hour, so the interval it runs with is what Config reads now.
+        let (_, configFile, _) = try makeConfigFile(refreshSeconds: 7200)
+
+        let (status, _) = try run(
             arguments: ["set", configFile.path],
-            input: Data(#"{"schema":"bar-config/1","values":{"labelProvider":"claude","refreshSeconds":600}}"#.utf8)
+            input: Data(#"{"schema":"bar-config/1","values":{"labelProvider":"claude"}}"#.utf8)
         )
 
         XCTAssertEqual(status, 0)
-        let printed = try SettingsDocument.decode(output)
-        XCTAssertEqual(printed.fields.first { $0.id == "labelProvider" }?.value, .choice("claude"))
-        XCTAssertEqual(printed.fields.first { $0.id == "refreshSeconds" }?.value, .number(600))
-        XCTAssertEqual(printed.fields.first { $0.id == "providers" }?.value,
-                       .choices(["codex", "claude"]), "an untouched field keeps its value")
-
-        let root = try XCTUnwrap(
-            try JSONSerialization.jsonObject(with: Data(contentsOf: configFile)) as? [String: Any])
-        XCTAssertEqual(root["menuBar"] as? String, "claude")
-        XCTAssertEqual((root["refreshSeconds"] as? NSNumber)?.intValue, 600)
-        XCTAssertEqual(root["providers"] as? [String], ["codex", "claude"])
-        XCTAssertEqual(root["piAuthFile"] as? String, authPath,
-                       "the sign-in path is kept untouched")
-        XCTAssertEqual(root["customKey"] as? String, "keep-me",
-                       "a key no field manages is kept untouched")
-        let links = try XCTUnwrap(root["links"] as? [[String: Any]])
-        XCTAssertEqual(links.first?["title"] as? String, "Usage page")
-        XCTAssertEqual(links.first?["url"] as? String, "https://example.com/usage")
-
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted(),
-                       ["config.json"], "the atomic rewrite leaves no temporary file behind")
+        XCTAssertEqual(Config.load(from: configFile).refreshSeconds, 3600,
+                       "saving only the Label leaves the interval at the hour the bar runs with")
     }
 
     func testSetRefusesAProviderOutsideTheChoicesAndChangesNothing() throws {
@@ -255,6 +314,34 @@ final class ConfigProgramTests: XCTestCase {
         return (process.terminationStatus, output)
     }
 
+    /// The outcome of one `set` that changes the Label and the refresh
+    /// interval and leaves the rest of the file alone: the folder, the file,
+    /// the sign-in path it names, and the program's exit status and output.
+    private struct GoodSet {
+        let folder: URL
+        let configFile: URL
+        let authPath: String
+        let status: Int32
+        let output: Data
+    }
+
+    /// Runs `set` on a fresh settings file with the one good input every
+    /// test of a good `set` shares.
+    private func runGoodSet() throws -> GoodSet {
+        let (folder, configFile, authPath) = try makeConfigFile()
+        let (status, output) = try run(
+            arguments: ["set", configFile.path],
+            input: Data(#"{"schema":"bar-config/1","values":{"labelProvider":"claude","refreshSeconds":600}}"#.utf8)
+        )
+        return GoodSet(folder: folder, configFile: configFile, authPath: authPath, status: status, output: output)
+    }
+
+    /// The settings file after a `set`, read back as the JSON object it holds.
+    private func savedRoot(_ saved: GoodSet) throws -> [String: Any] {
+        try XCTUnwrap(
+            try JSONSerialization.jsonObject(with: Data(contentsOf: saved.configFile)) as? [String: Any])
+    }
+
     /// A `set` input whose one link has an address that is not http or
     /// https, so the `url` entry field refuses it.
     private static let linkWithFtpAddress =
@@ -283,14 +370,14 @@ final class ConfigProgramTests: XCTestCase {
 
     /// A temporary settings file with every key the app reads, plus a key no
     /// field manages. Returns the folder, the file and its sign-in path.
-    private func makeConfigFile() throws -> (folder: URL, configFile: URL, authPath: String) {
+    private func makeConfigFile(refreshSeconds: Int = 120) throws -> (folder: URL, configFile: URL, authPath: String) {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("usage-bar-config-program-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         let authPath = folder.appendingPathComponent("auth.json").path
         let configFile = folder.appendingPathComponent("config.json")
-        try Data("{\"providers\": [\"codex\", \"claude\"], \"menuBar\": \"codex\", \"piAuthFile\": \"\(authPath)\", \"refreshSeconds\": 120, \"links\": [{\"title\": \"Usage page\", \"url\": \"https://example.com/usage\"}], \"customKey\": \"keep-me\"}".utf8).write(to: configFile)
+        try Data("{\"providers\": [\"codex\", \"claude\"], \"menuBar\": \"codex\", \"piAuthFile\": \"\(authPath)\", \"refreshSeconds\": \(refreshSeconds), \"links\": [{\"title\": \"Usage page\", \"url\": \"https://example.com/usage\"}], \"customKey\": \"keep-me\"}".utf8).write(to: configFile)
         return (folder, configFile, authPath)
     }
 

@@ -56,9 +56,6 @@ public actor SnapshotRefresher {
         public let usageSnapshot: UsageSnapshot
         public let lastPolledAt: Date?
         public let writeError: Error?
-        /// The config this refresh was made with, so a caller holding
-        /// settings of its own (the app's store) can publish a reload.
-        public let config: Config
     }
 
     /// The settings in force, replaced when the settings file is reloaded
@@ -119,20 +116,28 @@ public actor SnapshotRefresher {
         return makeOutcome(now: now)
     }
 
-    /// The outcome of a refresh that has asked whatever it will ask:
-    /// the Snapshot built from the held results, written whole, and the
-    /// config in force.
+    /// The outcome of a refresh that has asked whatever it will ask: the
+    /// Snapshot built from the held results, replacing the Snapshot file
+    /// whole through bar-kit's writer, which creates the state folder when
+    /// missing and leaves no temporary file behind (see the type's note). A
+    /// refusal or a failed write is reported in the outcome, not thrown.
     private func makeOutcome(now: Date) -> Outcome {
         let usageSnapshot = SnapshotBuilder.build(config: config, poll: held, now: now)
         var writeError: Error?
-        do { try writeWhole(usageSnapshot) } catch { writeError = error }
-        return Outcome(poll: held, usageSnapshot: usageSnapshot, lastPolledAt: lastPolledAt, writeError: writeError, config: config)
+        do {
+            try snapshotFile.write(
+                encoded: usageSnapshot.encodedData(),
+                forSource: usageSnapshot.snapshot.source
+            )
+        } catch { writeError = error }
+        return Outcome(poll: held, usageSnapshot: usageSnapshot, lastPolledAt: lastPolledAt, writeError: writeError)
     }
 
     /// Reloads the settings from `url`, puts them in force and polls at
-    /// once with them, returning that refresh's outcome (its `config` is
-    /// the reloaded one). The new settings go in force first, so any
-    /// ask that starts from here on is made with them; then the reload
+    /// once with them, returning that refresh's outcome, whose Snapshot
+    /// carries the reloaded settings' refresh interval. The new settings go
+    /// in force first, so any ask that starts from here on is made with
+    /// them; then the reload
     /// waits until an ask made at or after the swap has completed —
     /// asking unconditionally if none has — rather than joining an ask
     /// that started under the old settings and handing back its answer
@@ -165,8 +170,8 @@ public actor SnapshotRefresher {
     /// it changes — edited in place or replaced by a rename, as
     /// `usage-bar-config set` saves it — the settings are reloaded, the
     /// providers are polled at once with them, and the refresh's outcome
-    /// is handed to `onOutcome`, so a caller can publish the new settings
-    /// and results. Watching starts at once; the caller keeps the
+    /// is handed to `onOutcome`, so a caller can publish the Snapshot
+    /// the refresh built. Watching starts at once; the caller keeps the
     /// refresher alive for as long as it wants changes noticed.
     public func startWatchingSettingsFile(
         _ url: URL,
@@ -207,17 +212,5 @@ public actor SnapshotRefresher {
         }
         inFlightAsk = task
         await task.value
-    }
-
-    /// Replaces the Snapshot file whole with the built Snapshot's encoded
-    /// document through bar-kit's writer, which creates the state folder
-    /// when missing and leaves no temporary file behind (see the type's
-    /// note). A refusal or a failed write is thrown to the caller, which
-    /// reports it in the outcome.
-    private func writeWhole(_ usageSnapshot: UsageSnapshot) throws {
-        try snapshotFile.write(
-            encoded: usageSnapshot.encodedData(),
-            forSource: usageSnapshot.snapshot.source
-        )
     }
 }

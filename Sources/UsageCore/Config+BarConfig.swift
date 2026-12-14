@@ -2,11 +2,6 @@ import Foundation
 import BarSnapshot
 
 extension Config {
-    /// The most seconds between asking the providers a settings change may
-    /// name: the settings window's refresh interval runs from one minute to
-    /// one hour.
-    public static let maximumRefreshSeconds = 3600
-
     /// This config as the bar-config/1 settings document `usage-bar-config
     /// get` prints: four fields — the providers shown, the Label's
     /// provider, the refresh interval and the link cards. The sign-in file
@@ -39,8 +34,7 @@ extension Config {
                     id: "refreshSeconds", name: "Refresh every",
                     help: "How often the bar asks the providers for fresh usage.",
                     group: "Usage", kind: .number,
-                    value: .number(Double(min(max(refreshSeconds, Self.minimumRefreshSeconds),
-                                               Self.maximumRefreshSeconds))),
+                    value: .number(Double(refreshSeconds)),
                     min: Double(Self.minimumRefreshSeconds),
                     max: Double(Self.maximumRefreshSeconds),
                     // Whole seconds only: Config.load reads the interval
@@ -101,9 +95,10 @@ extension Config {
             case "labelProvider":
                 if let id = field.value.stringValue { root["menuBar"] = id }
             case "refreshSeconds":
+                // Whole seconds: the field's step is 1, and bar-kit's set refuses a
+                // fraction before this write, so the value is always whole here.
                 if case .number(let seconds) = field.value {
-                    root["refreshSeconds"] = seconds == seconds.rounded()
-                        ? Int(seconds) : seconds
+                    root["refreshSeconds"] = Int(seconds)
                 }
             case "links":
                 if case .entries(let entries) = field.value {

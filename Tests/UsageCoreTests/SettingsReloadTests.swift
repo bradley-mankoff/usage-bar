@@ -50,13 +50,13 @@ final class SettingsReloadTests: XCTestCase {
         try await waitUntil { !outcomes.value.isEmpty }
 
         let outcome = try XCTUnwrap(outcomes.value.last, "the store was handed a refresh within a few seconds")
-        XCTAssertEqual(outcome.config.providers, [.codex])
-        XCTAssertEqual(outcome.config.menuBar, .codex)
-        XCTAssertEqual(outcome.config.refreshSeconds, 120)
-        XCTAssertEqual(outcome.config.piAuthFile.path, authPath)
+        XCTAssertEqual(outcome.usageSnapshot.snapshot.refreshSeconds, 120,
+                       "the Snapshot the store is handed carries the new interval")
         XCTAssertEqual(polledConfigs.value.last?.providers, [.codex],
                        "the providers were polled with the new settings, with no restart")
+        XCTAssertEqual(polledConfigs.value.last?.menuBar, .codex)
         XCTAssertEqual(polledConfigs.value.last?.refreshSeconds, 120)
+        XCTAssertEqual(polledConfigs.value.last?.piAuthFile.path, authPath)
     }
 
     func testReloadPollsWithTheNewSettingsEvenWhenAScheduledRefreshIntervenesDuringTheReload() async throws {
@@ -104,8 +104,8 @@ final class SettingsReloadTests: XCTestCase {
         let reloadOutcome = await reload.value
         _ = await scheduled.value
         _ = await intervening.value
-        XCTAssertEqual(reloadOutcome.config.providers, [.codex])
-        XCTAssertEqual(reloadOutcome.config.refreshSeconds, 120)
+        XCTAssertEqual(reloadOutcome.usageSnapshot.snapshot.refreshSeconds, 120,
+                       "the reload hands back a Snapshot with the new interval")
         XCTAssertEqual(gated.count, 2, "exactly the old ask and the new-settings ask")
         XCTAssertEqual(gated.configs.map(\.providers), [[.claude], [.codex]])
         let claude = try XCTUnwrap(reloadOutcome.poll.claude)

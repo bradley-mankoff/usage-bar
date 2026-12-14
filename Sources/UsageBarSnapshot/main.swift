@@ -15,7 +15,7 @@ let configURL = CommandLine.arguments.dropFirst().first
     ?? Config.defaultPath
 
 let config = Config.load(from: configURL)
-let poll = await Refresh.poll(config: config)
+let poll = await Poller.poll(config: config)
 let built = SnapshotBuilder.build(config: config, poll: poll, now: Date())
 
 do {

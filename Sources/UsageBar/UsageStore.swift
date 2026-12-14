@@ -62,7 +62,7 @@ final class UsageStore: ObservableObject {
         config: Config = Config.load(),
         settingsFile: URL = Config.defaultPath,
         snapshotFile: SnapshotFile = SnapshotFile(),
-        poll: @escaping @Sendable (Config) async -> Poll = { await Refresh.poll(config: $0) },
+        poll: @escaping @Sendable (Config) async -> Poll = { await Poller.poll(config: $0) },
         model: BarSnapshotModel? = nil,
         startsAutomatically: Bool = true
     ) {
@@ -96,6 +96,10 @@ final class UsageStore: ObservableObject {
         // set`) replaces the settings file by a rename; the refresher
         // watches for that through bar-kit, reloads, polls at once with
         // the new settings and hands back the outcome applied below.
+        // [weak self] is needed here, not only in the inner closure:
+        // the Task captures self implicitly for the whole closure, so
+        // without it the Task — which lives as long as the watcher runs —
+        // would hold the store strongly for that long.
         Task { [weak self] in
             await refresher.startWatchingSettingsFile(settingsFile, now: { Date() }) { [weak self] outcome in
                 guard let self else { return }

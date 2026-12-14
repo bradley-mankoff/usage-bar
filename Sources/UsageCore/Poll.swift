@@ -37,7 +37,7 @@ public struct Poll: Sendable {
 }
 
 /// Polls the providers the config lists, reading only their credentials.
-public enum Refresh {
+public enum Poller {
     /// Polls this Mac's providers the way the app does.
     public static func poll(config: Config) async -> Poll {
         await poll(config: config, credentials: .live(config: config))

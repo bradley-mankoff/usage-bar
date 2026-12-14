@@ -85,37 +85,46 @@ public enum SnapshotBuilder {
     ) -> UsageSnapshot {
         var builder = Builder()
         let codexSeats = poll.codexSeats.sorted { $0.email < $1.email }
+        // The label's windows come out of the same pass that builds each
+        // provider's section. How a provider is drawn — its section id,
+        // piProviders, window-id mapping, title and which poll result is
+        // its account — is its `facts` on Config.Provider, the one lookup;
+        // this loop only follows the shape those facts declare.
+        var labelWindows: [UsageWindow]?
 
         for provider in config.providers {
-            switch provider {
-            case .claude:
-                builder.appendSubscription(
-                    id: "claude", title: Config.Provider.claude.title, fallbackSubtitle: nil,
-                    result: poll.claude,
-                    windowID: { $0.id == "seven_day" ? "weekly" : $0.id },
-                    piProviders: ["anthropic", "claude-bridge"]
+            let facts = provider.facts
+            let isLabelProvider = provider == config.menuBar
+            switch facts.accounts {
+            case .subscription(let sectionID, let piProviders, let result):
+                let usage = builder.appendSubscription(
+                    account: .init(id: sectionID, title: facts.title, fallbackSubtitle: nil),
+                    result: result(poll),
+                    windowID: facts.windowID,
+                    piProviders: piProviders
                 )
-            case .openCodeGo:
-                builder.appendSubscription(
-                    id: "opencode-go", title: Config.Provider.openCodeGo.title, fallbackSubtitle: nil,
-                    result: poll.openCodeGo,
-                    windowID: { $0.id == "rolling" ? "five_hour" : $0.id },
-                    piProviders: ["opencode-go"]
-                )
-            case .codex:
-                for seat in codexSeats {
-                    let sectionID = "codex:\(seat.login)"
-                    guard let usage = builder.appendSubscription(
-                        id: sectionID, title: Config.Provider.codex.title,
-                        fallbackSubtitle: seat.email,
+                if isLabelProvider { labelWindows = usage?.windows }
+            case .codexSeats(let seatSectionID):
+                for (index, seat) in codexSeats.enumerated() {
+                    let sectionID = seatSectionID(seat.login)
+                    let usage = builder.appendSubscription(
+                        account: .init(id: sectionID, title: facts.title, fallbackSubtitle: seat.email),
                         result: seat.result,
-                        windowID: codexWindowID,
+                        windowID: facts.windowID,
                         piProviders: [seat.login]
-                    ), !usage.resetCredits.isEmpty else { continue }
+                    )
+                    // A Codex label reads the first seat, seats sorted by email.
+                    if isLabelProvider, index == 0 { labelWindows = usage?.windows }
+                    guard let usage, !usage.resetCredits.isEmpty else { continue }
                     builder.append(.figures(resetCreditsSection(id: sectionID, credits: usage.resetCredits, now: now)))
                 }
-            case .openRouter:
-                builder.appendOpenRouter(poll.openRouter)
+            case .credits(let sectionID, let piProviders, let subtitle, let result):
+                let credits = builder.appendOpenRouter(
+                    account: .init(id: sectionID, title: facts.title, fallbackSubtitle: subtitle),
+                    result: result(poll),
+                    piProviders: piProviders
+                )
+                if isLabelProvider { labelWindows = credits?.window.map { [$0] } }
             }
         }
 
@@ -133,7 +142,7 @@ public enum SnapshotBuilder {
             title: "Usage",
             generatedAt: generatedAt,
             refreshSeconds: config.refreshSeconds,
-            label: label(config: config, poll: poll, codexSeats: codexSeats, firstFetchDone: firstFetchDone),
+            label: label(config: config, windows: labelWindows, firstFetchDone: firstFetchDone),
             sections: builder.sections
         )
         return UsageSnapshot(
@@ -146,6 +155,14 @@ public enum SnapshotBuilder {
     /// covers, so the two travel together while the Snapshot is built
     /// instead of being passed from helper to helper.
     private struct Builder {
+        /// One account as its section names it: the section id, the heading,
+        /// and the subtitle shown when the account reports no plan.
+        struct Account {
+            let id: String
+            let title: String
+            let fallbackSubtitle: String?
+        }
+
         private(set) var sections: [SnapshotSection] = []
         private(set) var piProvidersBySectionID: [String: [String]] = [:]
 
@@ -167,19 +184,20 @@ public enum SnapshotBuilder {
         /// usage, if any, so Codex seats can follow with their banked resets.
         @discardableResult
         mutating func appendSubscription(
-            id: String, title: String, fallbackSubtitle: String?,
+            account: Account,
             result: Result<SubscriptionUsage, Error>?,
             windowID: (UsageWindow) -> String,
             piProviders: [String]
         ) -> SubscriptionUsage? {
             guard let result else { return nil }
+            let id = account.id, title = account.title
             switch result {
             case .failure(let error):
-                appendFailure(id: id, title: title, subtitle: fallbackSubtitle, error: error)
+                appendFailure(id: id, title: title, subtitle: account.fallbackSubtitle, error: error)
                 return nil
             case .success(let usage):
                 sections.append(.meters(MetersSection(
-                    id: id, title: title, subtitle: usage.plan ?? fallbackSubtitle,
+                    id: id, title: title, subtitle: usage.plan ?? account.fallbackSubtitle,
                     items: usage.windows.map { window in
                         MeterItem(
                             id: windowID(window), name: window.label,
@@ -210,17 +228,28 @@ public enum SnapshotBuilder {
             }
         }
 
-        mutating func appendOpenRouter(_ result: Result<OpenRouter.Credits, Error>?) {
-            guard let result else { return }
+        /// Appends the OpenRouter balance as a meters section, or a red notice
+        /// for a failure, and returns the credits it showed, if any. The
+        /// account carries the section id, title and subtitle from the
+        /// provider's facts; its fallback subtitle is the subtitle both
+        /// the meters section and a failure notice show.
+        @discardableResult
+        mutating func appendOpenRouter(
+            account: Account,
+            result: Result<OpenRouter.Credits, Error>?,
+            piProviders: [String]
+        ) -> OpenRouter.Credits? {
+            guard let result else { return nil }
             switch result {
             case .failure(let error):
                 appendFailure(
-                    id: "openrouter", title: Config.Provider.openRouter.title,
-                    subtitle: "credits", error: error
+                    id: account.id, title: account.title,
+                    subtitle: account.fallbackSubtitle, error: error
                 )
+                return nil
             case .success(let credits):
                 sections.append(.meters(MetersSection(
-                    id: "openrouter", title: Config.Provider.openRouter.title, subtitle: "credits",
+                    id: account.id, title: account.title, subtitle: account.fallbackSubtitle,
                     items: [MeterItem(
                         id: OpenRouter.balanceWindowID, name: "Balance",
                         fraction: credits.usedFraction,
@@ -231,7 +260,8 @@ public enum SnapshotBuilder {
                         )
                     )]
                 )))
-                piProvidersBySectionID["openrouter"] = ["openrouter"]
+                piProvidersBySectionID[account.id] = piProviders
+                return credits
             }
         }
 
@@ -244,17 +274,6 @@ public enum SnapshotBuilder {
                 id: id, title: title, subtitle: subtitle,
                 text: error.localizedDescription, color: .red
             )))
-        }
-    }
-
-    /// Every Codex seat's five-hour window is its primary window and its
-    /// weekly window its secondary; any other window keeps the provider's
-    /// own key, without the `openai-codex:` prefix `parse` puts on it.
-    private static func codexWindowID(_ window: UsageWindow) -> String {
-        switch window.id {
-        case "openai-codex:primary_window": return "five_hour"
-        case "openai-codex:secondary_window": return "weekly"
-        default: return window.id.replacingOccurrences(of: "openai-codex:", with: "")
         }
     }
 
@@ -322,9 +341,8 @@ public enum SnapshotBuilder {
     /// The menu bar label text as today (`MenuBarLabel`), colored by the
     /// worse of the windows it is made from.
     private static func label(
-        config: Config, poll: Poll, codexSeats: [SeatPoll], firstFetchDone: Bool
+        config: Config, windows: [UsageWindow]?, firstFetchDone: Bool
     ) -> SnapshotLabel {
-        let windows = menuBarWindows(config: config, poll: poll, codexSeats: codexSeats)
         let text = MenuBarLabel.text(
             provider: config.menuBar, windows: windows, firstFetchDone: firstFetchDone
         )
@@ -335,32 +353,6 @@ public enum SnapshotBuilder {
         // worst window's fraction decides the label's color on its own.
         let color = labelWindows.map(\.usedFraction).max().map(color(for:))
         return SnapshotLabel(text: text, color: color)
-    }
-
-    /// The configured provider's windows, from that provider's result: a
-    /// Codex label reads the first seat (seats sorted by email), an
-    /// OpenRouter label its balance as one window.
-    private static func menuBarWindows(
-        config: Config, poll: Poll, codexSeats: [SeatPoll]
-    ) -> [UsageWindow]? {
-        switch config.menuBar {
-        case .claude:
-            guard case .success(let usage)? = poll.claude else { return nil }
-            return usage.windows
-        case .openCodeGo:
-            guard case .success(let usage)? = poll.openCodeGo else { return nil }
-            return usage.windows
-        case .codex:
-            guard let result = codexSeats.first?.result,
-                  case .success(let usage) = result
-            else { return nil }
-            return usage.windows
-        case .openRouter:
-            guard case .success(let credits)? = poll.openRouter,
-                  let window = credits.window
-            else { return nil }
-            return [window]
-        }
     }
 
     /// A date cut to the millisecond precision the Snapshot JSON

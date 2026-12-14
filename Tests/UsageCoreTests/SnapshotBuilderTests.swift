@@ -12,13 +12,33 @@ final class SnapshotBuilderTests: XCTestCase {
 
     // MARK: - Headers and label
 
-    func testSnapshotHeaderCarriesSourceTitleGeneratedAtAndRefreshSeconds() {
+    func testSnapshotSchemaIsBarSnapshotVersionOne() {
         let built = build(config: makeConfig(providers: [.claude], refreshSeconds: 60), poll: emptyPoll())
 
         XCTAssertEqual(built.snapshot.schema, "bar-snapshot/1")
+    }
+
+    func testSnapshotSourceIsUsageBar() {
+        let built = build(config: makeConfig(providers: [.claude], refreshSeconds: 60), poll: emptyPoll())
+
         XCTAssertEqual(built.snapshot.source, "usage-bar")
+    }
+
+    func testSnapshotTitleIsUsage() {
+        let built = build(config: makeConfig(providers: [.claude], refreshSeconds: 60), poll: emptyPoll())
+
         XCTAssertEqual(built.snapshot.title, "Usage")
+    }
+
+    func testSnapshotGeneratedAtIsTheTimeItWasBuilt() {
+        let built = build(config: makeConfig(providers: [.claude], refreshSeconds: 60), poll: emptyPoll())
+
         XCTAssertEqual(built.snapshot.generatedAt, now)
+    }
+
+    func testSnapshotRefreshSecondsIsTheConfiguredInterval() {
+        let built = build(config: makeConfig(providers: [.claude], refreshSeconds: 60), poll: emptyPoll())
+
         XCTAssertEqual(built.snapshot.refreshSeconds, 60)
     }
 
@@ -31,6 +51,21 @@ final class SnapshotBuilderTests: XCTestCase {
 
         XCTAssertEqual(built.snapshot.label.text, "12% \u{00B7} 85%")
         XCTAssertEqual(built.snapshot.label.color, .red)
+    }
+
+    func testLabelShowsQuestionMarkWhenTheLabelProviderIsNotInProviders() {
+        // The label's provider was removed from providers (a settings
+        // reload), but the held Claude result is still in the poll:
+        // the label must not read windows from a provider that is no
+        // longer listed, so it shows "?" as the README says.
+        let claude = claudeUsage(fiveHour: 0.12, weekly: 0.40)
+        let built = build(
+            config: makeConfig(providers: [.openCodeGo], menuBar: .claude),
+            poll: Poll(claude: .success(claude), openCodeGo: nil, openRouter: nil, codexSeats: [])
+        )
+
+        XCTAssertEqual(built.snapshot.label.text, "?")
+        XCTAssertNil(built.snapshot.label.color)
     }
 
     func testLabelIsGreenWhenBothMenuBarWindowsAreGreen() {
@@ -70,32 +105,40 @@ final class SnapshotBuilderTests: XCTestCase {
         XCTAssertEqual(meters.map(\.subtitle), ["credits", "a-seat@example.com", "b-seat@example.com", nil, "Max"])
     }
 
-    func testClaudeWindowsCarryFractionTextColorAndResetTime() throws {
-        let fiveHourReset = now.addingTimeInterval(3 * 3600)
-        let weeklyReset = now.addingTimeInterval(6 * 86400)
-        let opusReset = now.addingTimeInterval(6 * 86400)
-        let claude = SubscriptionUsage(
-            name: "Claude", plan: "Max",
-            windows: [
-                UsageWindow(id: "five_hour", label: "5 Hour", usedFraction: 0.12, resetsAt: fiveHourReset),
-                UsageWindow(id: "seven_day", label: "Weekly", usedFraction: 0.40, resetsAt: weeklyReset),
-                UsageWindow(id: "seven_day_opus", label: "Weekly Opus", usedFraction: 0.90, resetsAt: opusReset),
-            ]
-        )
-        let built = build(
-            config: makeConfig(providers: [.claude]),
-            poll: Poll(claude: .success(claude), openCodeGo: nil, openRouter: nil, codexSeats: [])
-        )
+    func testClaudeWindowIdsAreTheWindowKeysWithSevenDayShownAsWeekly() throws {
+        XCTAssertEqual(try claudeMeterItems().map(\.id), ["five_hour", "weekly", "seven_day_opus"])
+    }
 
-        let section = try XCTUnwrap(metersSections(built.snapshot).first)
-        XCTAssertEqual(section.items.map(\.id), ["five_hour", "weekly", "seven_day_opus"])
-        XCTAssertEqual(section.items.map(\.name), ["5 Hour", "Weekly", "Weekly Opus"])
-        XCTAssertEqual(section.items.map(\.fraction), [0.12, 0.40, 0.90])
-        XCTAssertEqual(section.items.map(\.value.text), ["12% used", "40% used", "90% used"])
-        XCTAssertEqual(section.items.map(\.value.value), [12, 40, 90])
-        XCTAssertEqual(section.items.map(\.value.unit), ["%", "%", "%"])
-        XCTAssertEqual(section.items.map(\.value.color), [.green, .green, .red])
-        XCTAssertEqual(section.items.map(\.resetsAt), [fiveHourReset, weeklyReset, opusReset])
+    func testClaudeWindowNamesAreTheWindowLabels() throws {
+        XCTAssertEqual(try claudeMeterItems().map(\.name), ["5 Hour", "Weekly", "Weekly Opus"])
+    }
+
+    func testClaudeWindowFractionsAreTheUsedFractions() throws {
+        XCTAssertEqual(try claudeMeterItems().map(\.fraction), [0.12, 0.40, 0.90])
+    }
+
+    func testClaudeWindowValueTextReadsPercentUsed() throws {
+        XCTAssertEqual(try claudeMeterItems().map(\.value.text), ["12% used", "40% used", "90% used"])
+    }
+
+    func testClaudeWindowValueIsThePercentUsed() throws {
+        XCTAssertEqual(try claudeMeterItems().map(\.value.value), [12, 40, 90])
+    }
+
+    func testClaudeWindowValueUnitIsPercent() throws {
+        XCTAssertEqual(try claudeMeterItems().map(\.value.unit), ["%", "%", "%"])
+    }
+
+    func testClaudeWindowColorFollowsHowMuchIsUsed() throws {
+        XCTAssertEqual(try claudeMeterItems().map(\.value.color), [.green, .green, .red])
+    }
+
+    func testClaudeWindowResetTimeIsTheWindowsResetTime() throws {
+        XCTAssertEqual(try claudeMeterItems().map(\.resetsAt), [
+            now.addingTimeInterval(3 * 3600),
+            now.addingTimeInterval(6 * 86400),
+            now.addingTimeInterval(6 * 86400),
+        ])
     }
 
     func testFiveHourItemIdIsFiveHourForClaudeOpenCodeGoAndACodexSeat() throws {
@@ -185,27 +228,36 @@ final class SnapshotBuilderTests: XCTestCase {
         XCTAssertEqual(notice.text, "Claude usage returned HTTP 500")
     }
 
-    func testBankedResetsFollowCodexMetersAsFiguresWithCountdownExpiry() throws {
-        let soonExpiry = now.addingTimeInterval(3 * 3600)
-        let laterExpiry = now.addingTimeInterval(10 * 86400)
-        var codex = codexUsage(email: "a-seat@example.com")
-        codex.resetCredits = [
-            ResetCredit(title: "Full reset (Weekly + 5 hr)", expiresAt: soonExpiry),
-            ResetCredit(title: "Full reset (Weekly + 5 hr)", expiresAt: laterExpiry),
-        ]
-        let poll = Poll(
-            claude: nil, openCodeGo: nil, openRouter: nil,
-            codexSeats: [SeatPoll(email: "a-seat@example.com", login: "codex-a", result: .success(codex))]
-        )
-        let built = build(config: makeConfig(providers: [.codex]), poll: poll)
+    func testBankedResetsFollowTheCodexMetersAsTheirOwnSection() {
+        let built = bankedResetsSnapshot()
 
-        XCTAssertEqual(built.snapshot.sections.count, 2)
-        guard case .figures(let figures) = built.snapshot.sections[1] else {
-            return XCTFail("expected a figures section after the Codex meters, got \(built.snapshot.sections[1].kind)")
-        }
+        XCTAssertEqual(built.snapshot.sections.map(\.kind), [.meters, .figures])
+    }
+
+    func testBankedResetNamesAreTheResetTitles() throws {
+        let figures = try bankedResetFigures()
+
         XCTAssertEqual(figures.items.map(\.name), ["Full reset (Weekly + 5 hr)", "Full reset (Weekly + 5 hr)"])
-        XCTAssertEqual(figures.items.map(\.value.until), [soonExpiry, laterExpiry])
+    }
+
+    func testBankedResetValueUntilIsTheExpiryDate() throws {
+        let figures = try bankedResetFigures()
+
+        XCTAssertEqual(figures.items.map(\.value.until), [
+            now.addingTimeInterval(3 * 3600),
+            now.addingTimeInterval(10 * 86400),
+        ])
+    }
+
+    func testBankedResetIsOrangeWithinTwoDaysOfExpiring() throws {
+        let figures = try bankedResetFigures()
+
         XCTAssertEqual(figures.items.map(\.value.color), [.orange, nil])
+    }
+
+    func testBankedResetCountsDownToItsExpiry() throws {
+        let figures = try bankedResetFigures()
+
         XCTAssertEqual(figures.items.first?.value.text, "in 3h0m")
     }
 
@@ -360,6 +412,48 @@ final class SnapshotBuilderTests: XCTestCase {
     }
 
     // MARK: - Fixtures
+
+    /// A Claude account with three windows, the first two resetting at the
+    /// times the tests expect, as the Claude meters section builds them.
+    private func claudeMeterItems() throws -> [MeterItem] {
+        let claude = SubscriptionUsage(
+            name: "Claude", plan: "Max",
+            windows: [
+                UsageWindow(id: "five_hour", label: "5 Hour", usedFraction: 0.12, resetsAt: now.addingTimeInterval(3 * 3600)),
+                UsageWindow(id: "seven_day", label: "Weekly", usedFraction: 0.40, resetsAt: now.addingTimeInterval(6 * 86400)),
+                UsageWindow(id: "seven_day_opus", label: "Weekly Opus", usedFraction: 0.90, resetsAt: now.addingTimeInterval(6 * 86400)),
+            ]
+        )
+        let built = build(
+            config: makeConfig(providers: [.claude]),
+            poll: Poll(claude: .success(claude), openCodeGo: nil, openRouter: nil, codexSeats: [])
+        )
+        return try XCTUnwrap(metersSections(built.snapshot).first).items
+    }
+
+    /// A Codex seat with two banked resets, one expiring in three hours and
+    /// one in ten days.
+    private func bankedResetsSnapshot() -> UsageSnapshot {
+        var codex = codexUsage(email: "a-seat@example.com")
+        codex.resetCredits = [
+            ResetCredit(title: "Full reset (Weekly + 5 hr)", expiresAt: now.addingTimeInterval(3 * 3600)),
+            ResetCredit(title: "Full reset (Weekly + 5 hr)", expiresAt: now.addingTimeInterval(10 * 86400)),
+        ]
+        let poll = Poll(
+            claude: nil, openCodeGo: nil, openRouter: nil,
+            codexSeats: [SeatPoll(email: "a-seat@example.com", login: "codex-a", result: .success(codex))]
+        )
+        return build(config: makeConfig(providers: [.codex]), poll: poll)
+    }
+
+    /// The figures section holding the banked resets, after the Codex meters.
+    private func bankedResetFigures() throws -> FiguresSection {
+        let figures = bankedResetsSnapshot().snapshot.sections.compactMap { section -> FiguresSection? in
+            if case .figures(let figures) = section { return figures }
+            return nil
+        }
+        return try XCTUnwrap(figures.first, "a figures section follows the Codex meters")
+    }
 
     private func build(config: Config, poll: Poll) -> UsageSnapshot {
         SnapshotBuilder.build(config: config, poll: poll, now: now)

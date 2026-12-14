@@ -30,7 +30,8 @@ the menu bar label, the pi auth file, the refresh interval and extra link cards;
 That builds the app with `swift build -c release`, installs it as
 `~/Applications/UsageBar.app`, signs it ad hoc, and loads the login job
 `com.bradley-mankoff.usagebar` from `~/Library/LaunchAgents`, which opens it at login and
-restarts it after a crash. It needs macOS 13 or later and a Swift toolchain
+restarts it after a crash. It also copies the two command-line programs, `usage-bar-snapshot`
+and `usage-bar-config`, into `~/.local/bin`. It needs macOS 13 or later and a Swift toolchain
 (`xcode-select --install`).
 
 To remove it, run `launchctl bootout gui/$(id -u)/com.bradley-mankoff.usagebar`, then delete
@@ -44,7 +45,15 @@ once with the new settings, with no restart. Every key is optional: without a fi
 shows every provider that has a credential, labels itself with Claude, reads pi's auth
 file and refreshes every minute.
 
-The installer also puts `usage-bar-config` in `~/.local/bin`. `usage-bar-config get` prints
+The installer also puts `usage-bar-snapshot` and `usage-bar-config` in `~/.local/bin`.
+
+`usage-bar-snapshot` polls the providers once, with the same settings file the app reads, and
+prints the result on standard output as one Bar Snapshot: a `bar-snapshot/1` JSON document with
+the Label and every section the menu shows. It prints nothing secret, and it writes nothing: the
+Snapshot file at `~/.local/state/bars/usage-bar.json` is written only by the running app. An
+optional argument names a different settings file.
+
+`usage-bar-config get` prints
 the settings the status page's settings window offers — the providers shown, the label's
 provider, the refresh interval and the link cards, in bar-kit's `bar-config/1` format, with
 their allowed choices and limits — and `usage-bar-config set` reads any subset of new
@@ -57,7 +66,7 @@ nothing is changed. The pi auth file path is never offered and is kept as it is.
 | `providers` | `["claude", "opencode-go", "codex", "openrouter"]` | The providers to poll, in the order their cards appear in the menu. Only these providers are polled and only their credentials are read. Codex draws one card per seat. An empty list shows no provider cards. |
 | `menuBar` | `"claude"` | Which provider's windows the menu bar label shows, using that provider's first two windows: Claude's five-hour then weekly, OpenCode Go's rolling then weekly, the first Codex seat's five-hour then weekly, or OpenRouter's share of its credits used. If that provider is not in `providers`, the label shows `?`. |
 | `piAuthFile` | `"~/.pi/agent/auth.json"` | pi's auth file: the OAuth logins and API keys the bar reads for Claude, Codex, OpenCode Go and OpenRouter. The Claude Code Keychain item is still read when `claude` is polled. |
-| `refreshSeconds` | `60` | How often the configured providers are polled, in seconds. Never below 60. The menu's Refresh button polls at once when tapped, whatever this says. |
+| `refreshSeconds` | `60` | How often the configured providers are polled, in seconds, from 60 to 3600. A value outside that range is read as the nearer limit. The menu's Refresh button polls at once when tapped, whatever this says. |
 | `links` | `[]` | Extra link cards after the provider cards. Each entry has a `title` and a `url`, and the menu shows it as a link that opens the URL in the default browser. |
 
 A config that pins every key and adds a link card:
