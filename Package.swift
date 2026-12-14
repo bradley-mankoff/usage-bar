@@ -24,6 +24,7 @@ let package = Package(
             dependencies: [
                 "UsageCore",
                 .product(name: "BarSnapshot", package: "bar-kit"),
+                .product(name: "BarKitUI", package: "bar-kit"),
             ],
             path: "Sources/UsageBar"
         ),
@@ -49,13 +50,28 @@ let package = Package(
             ],
             path: "Sources/UsageBarConfig"
         ),
+        // The demo harness: a window showing bar-kit's Label and Popup
+        // over a fixed Snapshot covering every card, so the new look can
+        // be judged from a video. No product: it exists only in this
+        // repo, and the installer never copies it.
+        .executableTarget(
+            name: "UsageBarDemo",
+            dependencies: [
+                "UsageCore",
+                .product(name: "BarSnapshot", package: "bar-kit"),
+                .product(name: "BarKitUI", package: "bar-kit"),
+            ],
+            path: "Sources/UsageBarDemo"
+        ),
         .testTarget(
             name: "UsageCoreTests",
             dependencies: [
                 "UsageCore",
                 "UsageBarSnapshot",
                 "UsageBarConfig",
+                "UsageBar",
                 .product(name: "BarSnapshot", package: "bar-kit"),
+                .product(name: "BarKitUI", package: "bar-kit"),
             ],
             path: "Tests/UsageCoreTests", exclude: ["Fixtures"]
         ),

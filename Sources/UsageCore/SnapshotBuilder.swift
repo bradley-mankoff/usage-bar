@@ -65,6 +65,24 @@ public struct UsageSnapshot: Sendable {
 /// them today.
 public enum SnapshotBuilder {
     public static func build(config: Config, poll: Poll, now: Date) -> UsageSnapshot {
+        build(config: config, poll: poll, now: now, firstFetchDone: true)
+    }
+
+    /// The Snapshot before the first poll has answered: the same
+    /// sections an empty poll builds (the configured links, and no
+    /// account yet), but its label is the ellipsis the menu bar showed
+    /// from launch until the first poll answered. The app hands this
+    /// Snapshot to bar-kit's model when it creates the store, because
+    /// bar-kit's label view draws nothing while the model holds no
+    /// Snapshot at all — a blank menu bar item cannot be clicked, so
+    /// Quit would be unreachable until the first refresh finished.
+    public static func buildBeforeFirstPoll(config: Config, now: Date) -> UsageSnapshot {
+        build(config: config, poll: Poll(), now: now, firstFetchDone: false)
+    }
+
+    private static func build(
+        config: Config, poll: Poll, now: Date, firstFetchDone: Bool
+    ) -> UsageSnapshot {
         var builder = Builder()
         let codexSeats = poll.codexSeats.sorted { $0.email < $1.email }
 
@@ -105,12 +123,17 @@ public enum SnapshotBuilder {
             builder.append(.links(LinksSection(items: linkItems(config.links))))
         }
 
+        // The Snapshot JSON carries whole seconds, so the built
+        // Snapshot's generatedAt is truncated to the second: the value
+        // handed to bar-kit's renderer in memory then equals the one
+        // decoded back from the Snapshot file, fraction and all.
+        let generatedAt = Date(timeIntervalSince1970: now.timeIntervalSince1970.rounded(.down))
         let snapshot = Snapshot(
             source: "usage-bar",
             title: "Usage",
-            generatedAt: now,
+            generatedAt: generatedAt,
             refreshSeconds: config.refreshSeconds,
-            label: label(config: config, poll: poll, codexSeats: codexSeats),
+            label: label(config: config, poll: poll, codexSeats: codexSeats, firstFetchDone: firstFetchDone),
             sections: builder.sections
         )
         return UsageSnapshot(
@@ -167,7 +190,7 @@ public enum SnapshotBuilder {
                                 unit: "%",
                                 color: SnapshotBuilder.color(for: window.usedFraction)
                             ),
-                            resetsAt: window.resetsAt
+                            resetsAt: SnapshotBuilder.millisecondDate(window.resetsAt)
                         )
                     }
                 )))
@@ -253,7 +276,7 @@ public enum SnapshotBuilder {
                             )
                         } ?? "no expiry date",
                         color: resetColor(credit, now: now),
-                        until: credit.expiresAt
+                        until: millisecondDate(credit.expiresAt)
                     )
                 )
             }
@@ -299,11 +322,11 @@ public enum SnapshotBuilder {
     /// The menu bar label text as today (`MenuBarLabel`), colored by the
     /// worse of the windows it is made from.
     private static func label(
-        config: Config, poll: Poll, codexSeats: [SeatPoll]
+        config: Config, poll: Poll, codexSeats: [SeatPoll], firstFetchDone: Bool
     ) -> SnapshotLabel {
         let windows = menuBarWindows(config: config, poll: poll, codexSeats: codexSeats)
         let text = MenuBarLabel.text(
-            provider: config.menuBar, windows: windows, firstFetchDone: true
+            provider: config.menuBar, windows: windows, firstFetchDone: firstFetchDone
         )
         let labelWindows = (windows ?? []).filter {
             config.menuBar.menuBarWindowIDs.contains($0.id)
@@ -314,10 +337,9 @@ public enum SnapshotBuilder {
         return SnapshotLabel(text: text, color: color)
     }
 
-    /// The configured provider's windows, from that provider's result, the
-    /// same reading `UsageStore` makes for its menu bar text: a Codex label
-    /// reads the first seat (seats sorted by email), an OpenRouter label
-    /// its balance as one window.
+    /// The configured provider's windows, from that provider's result: a
+    /// Codex label reads the first seat (seats sorted by email), an
+    /// OpenRouter label its balance as one window.
     private static func menuBarWindows(
         config: Config, poll: Poll, codexSeats: [SeatPoll]
     ) -> [UsageWindow]? {
@@ -339,6 +361,19 @@ public enum SnapshotBuilder {
             else { return nil }
             return [window]
         }
+    }
+
+    /// A date cut to the millisecond precision the Snapshot JSON
+    /// carries. A date with finer precision (a provider's microsecond
+    /// fraction, say) would come back from the Snapshot file a
+    /// fraction of a millisecond different from the Snapshot handed
+    /// to the renderer in memory, so the builder cuts every date it
+    /// puts in the Snapshot — reset times and the resets' expiries
+    /// here, `generatedAt` to the whole second above — and the two
+    /// values stay equal.
+    private static func millisecondDate(_ date: Date?) -> Date? {
+        guard let date else { return nil }
+        return Date(timeIntervalSince1970: (date.timeIntervalSince1970 * 1000).rounded(.down) / 1000)
     }
 
     // MARK: - Wording the menu already uses

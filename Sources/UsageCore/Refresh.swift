@@ -7,6 +7,12 @@ public struct SeatPoll: Sendable {
     /// name the seat's section by it (`codex:<login>`).
     public var login: String
     public var result: Result<SubscriptionUsage, Error>?
+
+    public init(email: String, login: String, result: Result<SubscriptionUsage, Error>? = nil) {
+        self.email = email
+        self.login = login
+        self.result = result
+    }
 }
 
 /// The results of one poll: one entry per card the bar can draw. A provider the
@@ -16,6 +22,18 @@ public struct Poll: Sendable {
     public var openCodeGo: Result<SubscriptionUsage, Error>?
     public var openRouter: Result<OpenRouter.Credits, Error>?
     public var codexSeats: [SeatPoll]
+
+    public init(
+        claude: Result<SubscriptionUsage, Error>? = nil,
+        openCodeGo: Result<SubscriptionUsage, Error>? = nil,
+        openRouter: Result<OpenRouter.Credits, Error>? = nil,
+        codexSeats: [SeatPoll] = []
+    ) {
+        self.claude = claude
+        self.openCodeGo = openCodeGo
+        self.openRouter = openRouter
+        self.codexSeats = codexSeats
+    }
 }
 
 /// Polls the providers the config lists, reading only their credentials.

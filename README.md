@@ -12,11 +12,14 @@ numbers without asking the providers again: it refreshes every 15 seconds while 
 looking (the menu is open, or the status page's wanted marker is under a minute old) and
 every 60 seconds otherwise, asks the providers no more than once per `refreshSeconds`, and
 writes the same results again in between so the file's `generatedAt` stays fresh. The menu's
-Refresh button asks the providers at once when tapped, even inside `refreshSeconds`; the
-menu's "Updated" time is when the providers were last asked, never when the file was
-rewritten. A provider with no credential, or whose sign-in has expired, is hidden rather
-than shown as an error. A config file can choose the providers, the menu bar label, the pi
-auth file, the refresh interval and extra link cards; see [Configuration](#configuration).
+label and menu are drawn by bar-kit's shared renderer from that same Snapshot in memory, so
+the three bars look alike and the menu, the file and the status page cannot disagree. The
+menu's Refresh button asks the providers at once when tapped, even inside `refreshSeconds`;
+its "Updated" time is the Snapshot's `generatedAt`, the last refresh, which may rewrite the
+same provider results between asks. A provider with no credential, or whose sign-in has
+expired, is hidden rather than shown as an error. A config file can choose the providers,
+the menu bar label, the pi auth file, the refresh interval and extra link cards; see
+[Configuration](#configuration).
 
 ## Install
 
@@ -55,7 +58,7 @@ nothing is changed. The pi auth file path is never offered and is kept as it is.
 | `menuBar` | `"claude"` | Which provider's windows the menu bar label shows, using that provider's first two windows: Claude's five-hour then weekly, OpenCode Go's rolling then weekly, the first Codex seat's five-hour then weekly, or OpenRouter's share of its credits used. If that provider is not in `providers`, the label shows `?`. |
 | `piAuthFile` | `"~/.pi/agent/auth.json"` | pi's auth file: the OAuth logins and API keys the bar reads for Claude, Codex, OpenCode Go and OpenRouter. The Claude Code Keychain item is still read when `claude` is polled. |
 | `refreshSeconds` | `60` | How often the configured providers are polled, in seconds. Never below 60. The menu's Refresh button polls at once when tapped, whatever this says. |
-| `links` | `[]` | Extra cards after the provider cards. Each entry has a `title` and a `url`, and the card's Open button opens the URL in the default browser. |
+| `links` | `[]` | Extra link cards after the provider cards. Each entry has a `title` and a `url`, and the menu shows it as a link that opens the URL in the default browser. |
 
 A config that pins every key and adds a link card:
 
@@ -76,6 +79,17 @@ A config that pins every key and adds a link card:
 ```sh
 swift test
 ```
+
+## Demo
+
+```sh
+swift run UsageBarDemo
+```
+
+shows bar-kit's Label and Popup over a fixed Snapshot covering every account card, a Codex
+seat's banked resets, the OpenRouter balance and a link card, in a borderless window. Add
+`--capture-video <folder>` to capture that window as PNG frames instead; the project's demo
+video is made from those frames.
 
 ## Acknowledgements
 

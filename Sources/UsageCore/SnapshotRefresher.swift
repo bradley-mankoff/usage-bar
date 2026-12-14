@@ -39,16 +39,23 @@ import BarSnapshot
 /// out of turn: `forceAsk` polls even inside `refreshSeconds`, because
 /// the once-per-`refreshSeconds` limit binds the schedule, not the
 /// person's own tap. A refresh that asks nothing (a rewrite between
-/// polls) leaves `lastPolledAt` where it was, so what the menu calls
-/// "Updated" is when the providers were last asked, never when the file
-/// was last rewritten.
+/// polls) leaves `lastPolledAt` where it was, so the next ask is still
+/// due `refreshSeconds` after the providers were last asked; the menu's
+/// "Updated" time is the Snapshot's `generatedAt`, which that rewrite
+/// does advance.
 public actor SnapshotRefresher {
-    /// What one refresh hands back: the held results for the menu, when
-    /// the providers were last asked, and the Snapshot file write's
+    /// What one refresh hands back: the held results, the Snapshot built
+    /// from them and written to the Snapshot file (see `usageSnapshot`),
+    /// when the providers were last asked, and the Snapshot file write's
     /// failure, if it failed — reported here, separately, so it can
     /// never swallow the results.
     public struct Outcome: Sendable {
         public let poll: Poll
+        /// The Snapshot built from the held results and written to the
+        /// Snapshot file by this refresh — the same value, so a caller
+        /// handing it to bar-kit's renderer in memory shows exactly what
+        /// the file holds.
+        public let usageSnapshot: UsageSnapshot
         public let lastPolledAt: Date?
         public let writeError: Error?
         /// The config this refresh was made with, so a caller holding
@@ -121,7 +128,7 @@ public actor SnapshotRefresher {
         let usageSnapshot = SnapshotBuilder.build(config: config, poll: held, now: now)
         var writeError: Error?
         do { try writeWhole(usageSnapshot) } catch { writeError = error }
-        return Outcome(poll: held, lastPolledAt: lastPolledAt, writeError: writeError, config: config)
+        return Outcome(poll: held, usageSnapshot: usageSnapshot, lastPolledAt: lastPolledAt, writeError: writeError, config: config)
     }
 
     /// Reloads the settings from `url`, puts them in force and polls at
