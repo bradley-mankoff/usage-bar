@@ -3,6 +3,9 @@ import Foundation
 /// One Codex seat's result in a poll, labeled by its login email.
 public struct SeatPoll: Sendable {
     public var email: String
+    /// The pi login name holding this seat, carried so the Snapshot can
+    /// name the seat's section by it (`codex:<login>`).
+    public var login: String
     public var result: Result<SubscriptionUsage, Error>?
 }
 
@@ -41,6 +44,7 @@ public enum Refresh {
                     group.addTask {
                         SeatPoll(
                             email: seat.email,
+                            login: seat.login,
                             result: await capture { try await Codex.fetch(seat: seat) }
                         )
                     }

@@ -1,0 +1,14 @@
+{
+  "pins" : [
+    {
+      "identity" : "bar-kit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/bradley-mankoff/bar-kit.git",
+      "state" : {
+        "revision" : "cfa4820322d984160f47c9bc1222ce5c1cbba13e",
+        "version" : "0.1.0"
+      }
+    }
+  ],
+  "version" : 2
+}

@@ -6,13 +6,37 @@ let package = Package(
     platforms: [.macOS(.v13)],
     products: [
         .executable(name: "UsageBar", targets: ["UsageBar"]),
+        .executable(name: "usage-bar-snapshot", targets: ["UsageBarSnapshot"]),
         .library(name: "UsageCore", targets: ["UsageCore"]),
     ],
+    dependencies: [
+        .package(url: "https://github.com/bradley-mankoff/bar-kit.git", from: "0.1.0"),
+    ],
     targets: [
-        .target(name: "UsageCore", path: "Sources/UsageCore"),
+        .target(
+            name: "UsageCore",
+            dependencies: [.product(name: "BarSnapshot", package: "bar-kit")],
+            path: "Sources/UsageCore"
+        ),
         .executableTarget(name: "UsageBar", dependencies: ["UsageCore"], path: "Sources/UsageBar"),
+        // The snapshot program: one fresh poll printed as one Bar Snapshot.
+        // It links UsageCore and bar-kit's Foundation-only BarSnapshot,
+        // never SwiftUI, so it starts without a window server.
+        .executableTarget(
+            name: "UsageBarSnapshot",
+            dependencies: [
+                "UsageCore",
+                .product(name: "BarSnapshot", package: "bar-kit"),
+            ],
+            path: "Sources/UsageBarSnapshot"
+        ),
         .testTarget(
-            name: "UsageCoreTests", dependencies: ["UsageCore"],
+            name: "UsageCoreTests",
+            dependencies: [
+                "UsageCore",
+                "UsageBarSnapshot",
+                .product(name: "BarSnapshot", package: "bar-kit"),
+            ],
             path: "Tests/UsageCoreTests", exclude: ["Fixtures"]
         ),
     ]
