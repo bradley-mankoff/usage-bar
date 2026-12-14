@@ -192,7 +192,7 @@ final class SnapshotRefresherTests: XCTestCase {
             refreshSeconds: 60, links: []
         )
         let refresher = SnapshotRefresher(
-            config: config, snapshotFile: snapshotFile, poll: { await gated.poll() })
+            config: config, snapshotFile: snapshotFile, poll: { await gated.poll($0) })
         let first = Task { await refresher.refresh(now: start) }
         for _ in 0..<1000 where gated.count == 0 {
             try await Task.sleep(nanoseconds: 1_000_000)
@@ -223,7 +223,7 @@ final class SnapshotRefresherTests: XCTestCase {
         )
         return SnapshotRefresher(
             config: config, snapshotFile: snapshotFile,
-            poll: { stub.next() }
+            poll: { _ in stub.next() }
         )
     }
 
@@ -280,36 +280,37 @@ private final class FakeClock: @unchecked Sendable {
     }
 }
 
-/// Stands in for the providers at the system's edge and holds its answer
-/// until the test releases it, so a refresh can overlap a running ask.
-private final class GatedPoll: @unchecked Sendable {
-    private let state = Locked<(
-        continuation: CheckedContinuation<Poll, Never>?, count: Int
-    )>((continuation: nil, count: 0))
+/// Stands in for the providers at the system's edge and holds each poll's
+/// answer until the test releases polls in the order they were asked, so a
+/// refresh can overlap a running ask, recording the config each poll was
+/// made with. Shared with `SettingsReloadTests`, which needs the configs.
+final class GatedPoll: @unchecked Sendable {
+    private struct State {
+        var continuations: [CheckedContinuation<Poll, Never>] = []
+        var configs: [Config] = []
+    }
+    private let state = Locked<State>(State())
 
-    var count: Int { state.value.count }
+    var count: Int { state.value.configs.count }
+    var configs: [Config] { state.value.configs }
 
-    func poll() async -> Poll {
+    func poll(_ config: Config) async -> Poll {
         await withCheckedContinuation { continuation in
-            state.mutate { state in
-                state.count += 1
-                state.continuation = continuation
-            }
+            state.mutate { $0.continuations.append(continuation); $0.configs.append(config) }
         }
     }
 
     func release(_ poll: Poll) {
         let continuation = state.mutate { state -> CheckedContinuation<Poll, Never>? in
-            let continuation = state.continuation
-            state.continuation = nil
-            return continuation
+            state.continuations.isEmpty ? nil : state.continuations.removeFirst()
         }
         continuation?.resume(returning: poll)
     }
 }
 
-/// A lock-guarded value a test closure can append to.
-private final class Locked<Value>: @unchecked Sendable {
+/// A lock-guarded value a test closure can append to. Shared with
+/// `SettingsReloadTests`, whose stubs record from closures the same way.
+final class Locked<Value>: @unchecked Sendable {
     private let lock = NSLock()
     private var stored: Value
 

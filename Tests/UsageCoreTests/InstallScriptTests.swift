@@ -41,6 +41,7 @@ final class InstallScriptTests: XCTestCase {
             mkdir -p .build/release
             printf 'app-stub\\n' > .build/release/UsageBar
             printf 'snapshot-stub\\n' > .build/release/usage-bar-snapshot
+            printf 'config-stub\\n' > .build/release/usage-bar-config
             """
         )
         try writeStub(at: bin.appendingPathComponent("codesign"), "exit 0")
@@ -77,6 +78,12 @@ final class InstallScriptTests: XCTestCase {
         XCTAssertEqual(
             try String(contentsOf: installed, encoding: .utf8),
             "snapshot-stub\n"
+        )
+        let installedConfig = home.appendingPathComponent(".local/bin/usage-bar-config")
+        XCTAssertEqual(
+            try String(contentsOf: installedConfig, encoding: .utf8),
+            "config-stub\n",
+            "the installer also puts the settings program on PATH"
         )
     }
 

@@ -27,8 +27,10 @@ private final class LockedFlag: @unchecked Sendable {
 
 @MainActor
 final class UsageStore: ObservableObject {
-    /// What the bar shows and where it reads from.
-    let config: Config
+    /// What the bar shows and where it reads from. Replaced when the
+    /// settings file changes under the running app (see the watcher in
+    /// `init`), so a saved change shows within seconds, with no restart.
+    @Published var config: Config
     /// The last successful Claude result, or nil until the first success. A
     /// failed poll leaves it alone (see `Claude.keepingLastGood`), so the
     /// dropdown card and menu bar keep the last good numbers. A present
@@ -53,13 +55,27 @@ final class UsageStore: ObservableObject {
     private let displaysAsleep = LockedFlag()
     private var scheduleTask: Task<Void, Never>?
 
-    init(config: Config = Config.load(), snapshotFile: SnapshotFile = SnapshotFile()) {
+    init(
+        config: Config = Config.load(),
+        settingsFile: URL = Config.defaultPath,
+        snapshotFile: SnapshotFile = SnapshotFile()
+    ) {
         self.config = config
         let refresher = SnapshotRefresher(
             config: config, snapshotFile: snapshotFile,
-            poll: { await Refresh.poll(config: config) }
+            poll: { await Refresh.poll(config: $0) }
         )
         self.refresher = refresher
+        // A settings change saved from outside the menu (`usage-bar-config
+        // set`) replaces the settings file by a rename; the refresher
+        // watches for that through bar-kit, reloads, polls at once with
+        // the new settings and hands back the outcome applied below.
+        Task {
+            await refresher.startWatchingSettingsFile(settingsFile, now: { Date() }) { [weak self] outcome in
+                guard let self else { return }
+                await self.apply(outcome)
+            }
+        }
 
         let center = NSWorkspace.shared.notificationCenter
         let displaysAsleep = self.displaysAsleep
@@ -148,6 +164,16 @@ final class UsageStore: ObservableObject {
     /// `refreshSeconds` (the limit binds the schedule, not the tap).
     func refresh(forceAsk: Bool = false) async {
         let outcome = await refresher.refresh(now: Date(), forceAsk: forceAsk)
+        apply(outcome)
+    }
+
+    /// Puts one refresh's outcome — its settings, held results and when
+    /// the providers were last asked — in front of the menu. A reload
+    /// refresh (the settings file changed) arrives here the same way a
+    /// scheduled one does, so the menu never shows old settings with new
+    /// numbers or the reverse.
+    private func apply(_ outcome: SnapshotRefresher.Outcome) {
+        config = outcome.config
         claude = outcome.poll.claude
         openCodeGo = outcome.poll.openCodeGo
         openRouter = outcome.poll.openRouter

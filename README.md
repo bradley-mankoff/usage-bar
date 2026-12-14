@@ -35,10 +35,19 @@ To remove it, run `launchctl bootout gui/$(id -u)/com.bradley-mankoff.usagebar`,
 
 ## Configuration
 
-usage-bar reads `~/.config/usage-bar/config.json` when it launches. Every key is optional:
-without a file the bar shows every provider that has a credential, labels itself with Claude,
-reads pi's auth file and refreshes every minute. Edit the file, then restart the bar;
-it is not watched while running.
+usage-bar reads `~/.config/usage-bar/config.json` when it launches and watches it while
+running: a saved change is picked up within a few seconds and the providers are polled at
+once with the new settings, with no restart. Every key is optional: without a file the bar
+shows every provider that has a credential, labels itself with Claude, reads pi's auth
+file and refreshes every minute.
+
+The installer also puts `usage-bar-config` in `~/.local/bin`. `usage-bar-config get` prints
+the settings the status page's settings window offers — the providers shown, the label's
+provider, the refresh interval and the link cards, in bar-kit's `bar-config/1` format, with
+their allowed choices and limits — and `usage-bar-config set` reads any subset of new
+values on standard input, checks them, saves them to the config file atomically and prints
+the new document; a bad value is refused with one plain sentence naming the field and
+nothing is changed. The pi auth file path is never offered and is kept as it is.
 
 | Key | Default | Meaning |
 | --- | --- | --- |

@@ -7,6 +7,7 @@ let package = Package(
     products: [
         .executable(name: "UsageBar", targets: ["UsageBar"]),
         .executable(name: "usage-bar-snapshot", targets: ["UsageBarSnapshot"]),
+        .executable(name: "usage-bar-config", targets: ["UsageBarConfig"]),
         .library(name: "UsageCore", targets: ["UsageCore"]),
     ],
     dependencies: [
@@ -37,11 +38,23 @@ let package = Package(
             ],
             path: "Sources/UsageBarSnapshot"
         ),
+        // The settings program: one checked get/set against the settings
+        // file, built on bar-kit's config command entry point. Like the
+        // snapshot program it never touches SwiftUI.
+        .executableTarget(
+            name: "UsageBarConfig",
+            dependencies: [
+                "UsageCore",
+                .product(name: "BarSnapshot", package: "bar-kit"),
+            ],
+            path: "Sources/UsageBarConfig"
+        ),
         .testTarget(
             name: "UsageCoreTests",
             dependencies: [
                 "UsageCore",
                 "UsageBarSnapshot",
+                "UsageBarConfig",
                 .product(name: "BarSnapshot", package: "bar-kit"),
             ],
             path: "Tests/UsageCoreTests", exclude: ["Fixtures"]

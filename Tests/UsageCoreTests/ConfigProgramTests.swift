@@ -1,0 +1,228 @@
+import XCTest
+import Foundation
+import BarSnapshot
+
+/// The built `usage-bar-config` program, run as the status page's settings
+/// window runs it: `get` prints the settings in bar-config/1, `set` checks
+/// and saves a subset of values, and a bad value is refused with nothing
+/// changed. The settings file is the system's edge, held in a temporary
+/// folder; an optional path argument names it, as with usage-bar-snapshot.
+final class ConfigProgramTests: XCTestCase {
+    /// The test target depends on the program target, so SwiftPM builds the
+    /// program beside this test bundle under `.build/debug`.
+    private var builtProgram: URL {
+        repoRoot.appendingPathComponent(".build/debug/usage-bar-config")
+    }
+
+    private var repoRoot: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // UsageCoreTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // repo root
+    }
+
+    func testGetPrintsFourFieldsInBarConfig1WithLimitsAndNoSignInPathField() throws {
+        let (_, configFile, authPath) = try makeConfigFile()
+
+        let (status, output) = try run(arguments: ["get", configFile.path], input: Data())
+
+        XCTAssertEqual(status, 0)
+        let document = try SettingsDocument.decode(output)
+        XCTAssertEqual(document.schema, "bar-config/1")
+        XCTAssertEqual(document.source, "usage-bar")
+        XCTAssertEqual(document.fields.map(\.id),
+                       ["providers", "labelProvider", "refreshSeconds", "links"],
+                       "exactly the four fields the settings window offers")
+
+        let providers = try XCTUnwrap(document.fields.first { $0.id == "providers" })
+        XCTAssertEqual(providers.kind, .choices)
+        XCTAssertEqual(providers.value, .choices(["codex", "claude"]),
+                       "providers shown in the file's order")
+        XCTAssertEqual(providers.choices?.map(\.id),
+                       ["claude", "opencode-go", "codex", "openrouter"])
+
+        let labelProvider = try XCTUnwrap(document.fields.first { $0.id == "labelProvider" })
+        XCTAssertEqual(labelProvider.kind, .choice)
+        XCTAssertEqual(labelProvider.value, .choice("codex"))
+        XCTAssertEqual(labelProvider.choices?.map(\.id),
+                       ["claude", "opencode-go", "codex", "openrouter"])
+
+        let refresh = try XCTUnwrap(document.fields.first { $0.id == "refreshSeconds" })
+        XCTAssertEqual(refresh.kind, .number)
+        XCTAssertEqual(refresh.value, .number(120))
+        XCTAssertEqual(refresh.min, 60)
+        XCTAssertEqual(refresh.max, 3600)
+        XCTAssertEqual(refresh.step, 1,
+                       "the interval is whole seconds only, so the printed document matches the settings in force")
+        XCTAssertEqual(refresh.unit, "seconds")
+
+        let links = try XCTUnwrap(document.fields.first { $0.id == "links" })
+        XCTAssertEqual(links.kind, .entries)
+        XCTAssertEqual(links.entryFields?.map(\.id), ["title", "url"])
+        XCTAssertEqual(links.entryFields?.map(\.kind), [.text, .text])
+        XCTAssertEqual(links.entryFields?.first { $0.id == "title" }?.pattern,
+                       #"\S"#,
+                       "a link title must not be blank, or Config.load would drop the saved card")
+        XCTAssertEqual(links.entryFields?.first { $0.id == "url" }?.pattern,
+                       #"^https?://[^\s]+$"#,
+                       "a link address must be an http or https address")
+        XCTAssertEqual(links.value,
+                       .entries([["title": .text("Usage page"), "url": .text("https://example.com/usage")]]))
+
+        XCTAssertFalse(String(decoding: output, as: UTF8.self).contains(authPath),
+                       "the sign-in file path is never printed as a field")
+    }
+
+    func testSetWithGoodValuesForASubsetPrintsNewDocumentAndRewritesFileKeepingUntouchedKeys() throws {
+        let (folder, configFile, authPath) = try makeConfigFile()
+
+        let (status, output) = try run(
+            arguments: ["set", configFile.path],
+            input: Data(#"{"schema":"bar-config/1","values":{"labelProvider":"claude","refreshSeconds":600}}"#.utf8)
+        )
+
+        XCTAssertEqual(status, 0)
+        let printed = try SettingsDocument.decode(output)
+        XCTAssertEqual(printed.fields.first { $0.id == "labelProvider" }?.value, .choice("claude"))
+        XCTAssertEqual(printed.fields.first { $0.id == "refreshSeconds" }?.value, .number(600))
+        XCTAssertEqual(printed.fields.first { $0.id == "providers" }?.value,
+                       .choices(["codex", "claude"]), "an untouched field keeps its value")
+
+        let root = try XCTUnwrap(
+            try JSONSerialization.jsonObject(with: Data(contentsOf: configFile)) as? [String: Any])
+        XCTAssertEqual(root["menuBar"] as? String, "claude")
+        XCTAssertEqual((root["refreshSeconds"] as? NSNumber)?.intValue, 600)
+        XCTAssertEqual(root["providers"] as? [String], ["codex", "claude"])
+        XCTAssertEqual(root["piAuthFile"] as? String, authPath,
+                       "the sign-in path is kept untouched")
+        XCTAssertEqual(root["customKey"] as? String, "keep-me",
+                       "a key no field manages is kept untouched")
+        let links = try XCTUnwrap(root["links"] as? [[String: Any]])
+        XCTAssertEqual(links.first?["title"] as? String, "Usage page")
+        XCTAssertEqual(links.first?["url"] as? String, "https://example.com/usage")
+
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted(),
+                       ["config.json"], "the atomic rewrite leaves no temporary file behind")
+    }
+
+    func testSetRefusesAProviderOutsideTheChoicesAndChangesNothing() throws {
+        let refusal = try runSetExpectingRefusal(
+            #"{"schema":"bar-config/1","values":{"providers":["gemini"]}}"#)
+
+        XCTAssertEqual(refusal.field, "providers")
+        XCTAssertTrue(refusal.text.contains("providers"), "the one sentence names the field")
+    }
+
+    func testSetRefusesAnIntervalUnderSixtyAndChangesNothing() throws {
+        let refusal = try runSetExpectingRefusal(
+            #"{"schema":"bar-config/1","values":{"refreshSeconds":30}}"#)
+
+        XCTAssertEqual(refusal.field, "refreshSeconds")
+        XCTAssertTrue(refusal.text.contains("refreshSeconds"), "the one sentence names the field")
+    }
+
+    func testSetRefusesALinkWhoseAddressIsNotHttpOrHttpsAndChangesNothing() throws {
+        let refusal = try runSetExpectingRefusal(
+            #"{"schema":"bar-config/1","values":{"links":[{"title":"Bad","url":"ftp://example.com"}]}}"#)
+
+        XCTAssertEqual(refusal.field, "links")
+        XCTAssertTrue(refusal.text.contains("links"), "the one sentence names the field")
+        XCTAssertTrue(refusal.text.contains("url"), "and the entry field inside it")
+    }
+
+    func testSetRefusesALinkWithAnEmptyTitleAndChangesNothing() throws {
+        let refusal = try runSetExpectingRefusal(
+            #"{"schema":"bar-config/1","values":{"links":[{"title":"","url":"https://example.com"}]}}"#)
+
+        XCTAssertEqual(refusal.field, "links")
+        XCTAssertTrue(refusal.text.contains("links"), "the one sentence names the field")
+        XCTAssertTrue(refusal.text.contains("title"), "and the entry field inside it")
+    }
+
+    func testSetRefusesALinkWithASpacesOnlyTitleAndChangesNothing() throws {
+        let refusal = try runSetExpectingRefusal(
+            #"{"schema":"bar-config/1","values":{"links":[{"title":"   ","url":"https://example.com"}]}}"#)
+
+        XCTAssertEqual(refusal.field, "links")
+        XCTAssertTrue(refusal.text.contains("links"), "the one sentence names the field")
+        XCTAssertTrue(refusal.text.contains("title"), "and the entry field inside it")
+    }
+
+    func testSetRefusesAFractionalRefreshIntervalAndChangesNothing() throws {
+        let refusal = try runSetExpectingRefusal(
+            #"{"schema":"bar-config/1","values":{"refreshSeconds":100.5}}"#)
+
+        XCTAssertEqual(refusal.field, "refreshSeconds")
+        XCTAssertTrue(refusal.text.contains("refreshSeconds"), "the one sentence names the field")
+    }
+
+    // MARK: - Helpers
+
+    /// Runs `set` with `input` against a fresh settings file and checks the
+    /// refusal every bad value shares: exit 1, one plain sentence, and the
+    /// file unchanged. Returns the refusal so each test can name the field
+    /// it is about.
+    private func runSetExpectingRefusal(_ input: String) throws -> SettingsRefusal {
+        let (_, configFile, _) = try makeConfigFile()
+        let before = try Data(contentsOf: configFile)
+
+        let (status, output) = try run(
+            arguments: ["set", configFile.path],
+            input: Data(input.utf8)
+        )
+
+        XCTAssertEqual(status, 1)
+        let refusal = try refusal(in: output)
+        XCTAssertTrue(refusal.text.hasSuffix("."), "the refusal is one plain sentence")
+        XCTAssertEqual(refusal.text.components(separatedBy: ".").filter { !$0.isEmpty }.count, 1)
+        XCTAssertEqual(try Data(contentsOf: configFile), before, "the file is unchanged")
+        return refusal
+    }
+
+    /// A temporary settings file with every key the app reads, plus a key no
+    /// field manages. Returns the folder, the file and its sign-in path.
+    private func makeConfigFile() throws -> (folder: URL, configFile: URL, authPath: String) {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("usage-bar-config-program-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let authPath = folder.appendingPathComponent("auth.json").path
+        let configFile = folder.appendingPathComponent("config.json")
+        try Data("{\"providers\": [\"codex\", \"claude\"], \"menuBar\": \"codex\", \"piAuthFile\": \"\(authPath)\", \"refreshSeconds\": 120, \"links\": [{\"title\": \"Usage page\", \"url\": \"https://example.com/usage\"}], \"customKey\": \"keep-me\"}".utf8).write(to: configFile)
+        return (folder, configFile, authPath)
+    }
+
+    private func refusal(in output: Data) throws -> SettingsRefusal {
+        let root = try XCTUnwrap(
+            try JSONSerialization.jsonObject(with: output) as? [String: Any],
+            "the output is one JSON object")
+        XCTAssertEqual(root["schema"] as? String, "bar-config/1")
+        let error = try XCTUnwrap(root["error"] as? [String: Any], "the output carries the refusal")
+        return SettingsRefusal(
+            field: error["field"] as? String,
+            text: try XCTUnwrap(error["text"] as? String))
+    }
+
+    private func run(arguments: [String], input: Data) throws -> (status: Int32, output: Data) {
+        let process = Process()
+        process.executableURL = builtProgram
+        process.arguments = arguments
+        process.environment = ProcessInfo.processInfo.environment
+        let outputPipe = Pipe()
+        process.standardOutput = outputPipe
+        process.standardError = FileHandle.nullDevice
+        if !input.isEmpty {
+            let inputPipe = Pipe()
+            process.standardInput = inputPipe
+            let writer = DispatchQueue.global()
+            writer.async {
+                try? inputPipe.fileHandleForWriting.write(contentsOf: input)
+                try? inputPipe.fileHandleForWriting.close()
+            }
+        }
+        try process.run()
+        let output = outputPipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, output)
+    }
+}

@@ -10,11 +10,15 @@ agent="$HOME/Library/LaunchAgents/$label.plist"
 
 swift build -c release
 mkdir -p "$app/Contents/MacOS"
-cp .build/release/UsageBar "$app/Contents/MacOS/UsageBar"
+cp -f .build/release/UsageBar "$app/Contents/MacOS/UsageBar"
 # The snapshot program the status page runs: one fresh poll as one Bar
 # Snapshot on standard output. It is a plain command, so it goes on PATH.
 mkdir -p "$HOME/.local/bin"
-cp .build/release/usage-bar-snapshot "$HOME/.local/bin/usage-bar-snapshot"
+cp -f .build/release/usage-bar-snapshot "$HOME/.local/bin/usage-bar-snapshot"
+# The settings program the status page runs: get prints usage-bar's
+# settings in bar-config/1, set checks and saves new values. It is a
+# plain command, so it goes on PATH beside the snapshot program.
+cp -f .build/release/usage-bar-config "$HOME/.local/bin/usage-bar-config"
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

@@ -51,11 +51,20 @@ public actor SnapshotRefresher {
         public let poll: Poll
         public let lastPolledAt: Date?
         public let writeError: Error?
+        /// The config this refresh was made with, so a caller holding
+        /// settings of its own (the app's store) can publish a reload.
+        public let config: Config
     }
 
-    private let config: Config
+    /// The settings in force, replaced when the settings file is reloaded
+    /// (see `startWatchingSettingsFile`). Every poll is made with the
+    /// config in force at the moment it is asked.
+    private var config: Config
     private let snapshotFile: SnapshotFile
-    private let poll: @Sendable () async -> Poll
+    private let poll: @Sendable (Config) async -> Poll
+    /// bar-kit's watcher on the settings file, once watching starts; it
+    /// sees the file replaced by a rename, as a settings save does.
+    private var settingsWatcher: SettingsFileWatcher?
 
     /// The results the Snapshot is built from: the last poll's, with
     /// Claude's last good result kept through a failed poll.
@@ -65,11 +74,18 @@ public actor SnapshotRefresher {
     /// The ask currently running, if any: a refresh that arrives while
     /// it runs awaits this task rather than asking the providers again.
     private var inFlightAsk: Task<Void, Never>?
+    /// Bumped every time the settings are swapped in, so an ask can be
+    /// told apart from the settings it was made with: a reload waits
+    /// until an ask made at or after its swap has completed, never
+    /// settling for joining an ask that started under the old settings.
+    private var settingsGeneration = 0
+    /// The generation of the last ask that completed.
+    private var lastCompletedAskGeneration = 0
 
     public init(
         config: Config,
         snapshotFile: SnapshotFile = SnapshotFile(),
-        poll: @escaping @Sendable () async -> Poll
+        poll: @escaping @Sendable (Config) async -> Poll
     ) {
         self.config = config
         self.snapshotFile = snapshotFile
@@ -95,28 +111,93 @@ public actor SnapshotRefresher {
         }
         // Not due and no ask running: write the held results again
         // below, with a fresh `generatedAt`, and ask nothing.
+        return makeOutcome(now: now)
+    }
+
+    /// The outcome of a refresh that has asked whatever it will ask:
+    /// the Snapshot built from the held results, written whole, and the
+    /// config in force.
+    private func makeOutcome(now: Date) -> Outcome {
         let usageSnapshot = SnapshotBuilder.build(config: config, poll: held, now: now)
         var writeError: Error?
         do { try writeWhole(usageSnapshot) } catch { writeError = error }
-        return Outcome(poll: held, lastPolledAt: lastPolledAt, writeError: writeError)
+        return Outcome(poll: held, lastPolledAt: lastPolledAt, writeError: writeError, config: config)
+    }
+
+    /// Reloads the settings from `url`, puts them in force and polls at
+    /// once with them, returning that refresh's outcome (its `config` is
+    /// the reloaded one). The new settings go in force first, so any
+    /// ask that starts from here on is made with them; then the reload
+    /// waits until an ask made at or after the swap has completed —
+    /// asking unconditionally if none has — rather than joining an ask
+    /// that started under the old settings and handing back its answer
+    /// under the new settings' name. An ask already running finishes
+    /// first, so the poll at once is a fresh ask under the new
+    /// settings, never the old ask's answer under a new name.
+    @discardableResult
+    public func reloadSettings(from url: URL, now: Date) async -> Outcome {
+        config = Config.load(from: url)
+        settingsGeneration += 1
+        let generation = settingsGeneration
+        while lastCompletedAskGeneration < generation {
+            if let inFlightAsk {
+                // An ask is running: await it, then loop. If it started
+                // before the swap, the loop asks again with the new
+                // settings; if it started after, its completion is the
+                // poll at once and the loop ends. A scheduled refresh
+                // that intervenes while we wait starts its ask with the
+                // new settings either way, because they are already in
+                // force.
+                await inFlightAsk.value
+            } else {
+                await askProviders(now: now)
+            }
+        }
+        return makeOutcome(now: now)
+    }
+
+    /// Watches the settings file at `url` through bar-kit's watcher: when
+    /// it changes — edited in place or replaced by a rename, as
+    /// `usage-bar-config set` saves it — the settings are reloaded, the
+    /// providers are polled at once with them, and the refresh's outcome
+    /// is handed to `onOutcome`, so a caller can publish the new settings
+    /// and results. Watching starts at once; the caller keeps the
+    /// refresher alive for as long as it wants changes noticed.
+    public func startWatchingSettingsFile(
+        _ url: URL,
+        now: @escaping @Sendable () -> Date,
+        onOutcome: @escaping @Sendable (Outcome) async -> Void
+    ) {
+        let watcher = SettingsFileWatcher(settingsFile: url) { [weak self] in
+            Task { [weak self] in
+                guard let self else { return }
+                let outcome = await self.reloadSettings(from: url, now: now())
+                await onOutcome(outcome)
+            }
+        }
+        settingsWatcher = watcher
+        watcher.start()
     }
 
     /// Asks the providers once and folds the answer into the held
     /// results (Claude's last good kept, as everywhere). The ask runs as
     /// a task kept in `inFlightAsk`, so a refresh that arrives while it
-    /// runs awaits the same task: `await poll()` suspends this actor's
+    /// runs awaits the same task: `await poll(configAtAsk)` suspends this actor's
     /// task, not the actor, and the next refresh can enter, find the
     /// task, and wait on it instead of asking twice. Setting
     /// `lastPolledAt` any earlier would let a second refresh start a
     /// second ask before the first answered.
     private func askProviders(now: Date) async {
+        let configAtAsk = config
+        let generationAtAsk = settingsGeneration
         let task = Task {
-            let fresh = await self.poll()
+            let fresh = await self.poll(configAtAsk)
             self.held.claude = Claude.keepingLastGood(self.held.claude, after: fresh.claude)
             self.held.openCodeGo = fresh.openCodeGo
             self.held.openRouter = fresh.openRouter
             self.held.codexSeats = fresh.codexSeats
             self.lastPolledAt = now
+            self.lastCompletedAskGeneration = generationAtAsk
             self.inFlightAsk = nil
         }
         inFlightAsk = task
