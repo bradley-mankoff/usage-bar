@@ -60,7 +60,7 @@ func demoPoll(now: Date) -> Poll {
             UsageWindow(id: "weekly", label: "Weekly", usedFraction: 0.47,
                         resetsAt: now.addingTimeInterval(5 * 86400)),
         ])),
-        openRouter: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 3.37)),
+        openRouter: [LoginPoll(login: "openrouter", result: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 3.37)))],
         codexSeats: [
             SeatPoll(email: "a-seat@example.com", login: "codex-a", result: .success(
                 SubscriptionUsage(name: "Codex", plan: nil, windows: [

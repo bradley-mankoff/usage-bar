@@ -20,16 +20,9 @@ public enum TokenHarbor {
     /// The one window the menu bar shows, in display order.
     static let menuBarWindowIDs = [weeklyWindowID]
 
-    /// One Token Harbor login: the pi provider name from the model list and
-    /// the key resolved as pi resolves it. The key is never logged.
-    struct Login: Equatable, Sendable {
-        let name: String
-        let key: String
-    }
-
     /// Every Token Harbor login in pi's model list, in pi-name order. A
     /// provider with no key is left out, so a missing key shows no card.
-    static func logins(from credentials: Credentials) -> [Login] {
+    static func logins(from credentials: Credentials) -> [PiLogin] {
         let modelsFile = credentials.piAuthFile
             .deletingLastPathComponent()
             .appendingPathComponent(modelsFileName)
@@ -43,14 +36,8 @@ public enum TokenHarbor {
                   baseURL.hasPrefix(addressPrefix),
                   let key = apiKey(named: name, in: provider, credentials: credentials)
             else { return nil }
-            return Login(name: name, key: key)
+            return PiLogin(name: name, key: key)
         }
-    }
-
-    /// The first Token Harbor login, or nil when none is signed in. This
-    /// Bead draws one card; one per login comes later in the Epic.
-    static func firstLogin(from credentials: Credentials) -> Login? {
-        logins(from: credentials).first
     }
 
     /// One model-list provider's key, read as pi reads it: an api_key entry

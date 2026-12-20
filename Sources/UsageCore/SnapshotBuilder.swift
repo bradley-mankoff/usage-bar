@@ -91,6 +91,15 @@ public enum SnapshotBuilder {
         // its account — is its `facts` on Config.Provider, the one lookup;
         // this loop only follows the shape those facts declare.
         var labelWindows: [UsageWindow]?
+        // The label reads the first account that shows, in card order: a
+        // provider with several logins labels itself with its first
+        // showing one, and the ones after it leave the label alone.
+        var labelDecided = false
+        func takeLabel(_ windows: [UsageWindow]?, when isLabelProvider: Bool) {
+            guard isLabelProvider, !labelDecided else { return }
+            labelWindows = windows
+            labelDecided = true
+        }
 
         for provider in config.shownProviders {
             let facts = provider.facts
@@ -103,7 +112,7 @@ public enum SnapshotBuilder {
                     windowID: facts.windowID,
                     piProviders: piProviders
                 )
-                if isLabelProvider { labelWindows = usage?.windows }
+                takeLabel(usage?.windows, when: isLabelProvider)
             case .codexSeats(let seatSectionID):
                 for (index, seat) in codexSeats.enumerated() {
                     let sectionID = seatSectionID(seat.login)
@@ -114,26 +123,41 @@ public enum SnapshotBuilder {
                         piProviders: [seat.login]
                     )
                     // A Codex label reads the first seat, seats sorted by email.
-                    if isLabelProvider, index == 0 { labelWindows = usage?.windows }
+                    if index == 0 { takeLabel(usage?.windows, when: isLabelProvider) }
                     guard let usage, !usage.resetCredits.isEmpty else { continue }
                     builder.append(.figures(resetCreditsSection(id: sectionID, credits: usage.resetCredits, now: now)))
                 }
-            case .credits(let sectionID, let piProviders, let subtitle, let result):
-                let credits = builder.appendOpenRouter(
-                    account: .init(id: sectionID, title: facts.title, fallbackSubtitle: subtitle),
-                    result: result(poll),
-                    piProviders: piProviders
-                )
-                if isLabelProvider { labelWindows = credits?.window.map { [$0] } }
-            case .tokenHarborLogin(let result):
-                guard let login = result(poll) else { break }
-                let usage = builder.appendSubscription(
-                    account: .init(id: login.login, title: facts.title, fallbackSubtitle: nil),
-                    result: login.result,
-                    windowID: facts.windowID,
-                    piProviders: [login.login]
-                )
-                if isLabelProvider { labelWindows = usage?.windows }
+            case .credits(let subtitle, let result):
+                let logins = result(poll)
+                let showing = logins.filter { $0.result != nil }.count
+                for login in logins {
+                    let credits = builder.appendOpenRouter(
+                        account: .init(
+                            id: login.login,
+                            title: cardTitle(facts.title, login: login.login, showing: showing),
+                            fallbackSubtitle: subtitle
+                        ),
+                        result: login.result,
+                        piProviders: [login.login]
+                    )
+                    if login.result != nil { takeLabel(credits?.window.map { [$0] }, when: isLabelProvider) }
+                }
+            case .tokenHarborLogins(let result):
+                let logins = result(poll)
+                let showing = logins.filter { $0.result != nil }.count
+                for login in logins {
+                    let usage = builder.appendSubscription(
+                        account: .init(
+                            id: login.login,
+                            title: cardTitle(facts.title, login: login.login, showing: showing),
+                            fallbackSubtitle: nil
+                        ),
+                        result: login.result,
+                        windowID: facts.windowID,
+                        piProviders: [login.login]
+                    )
+                    if login.result != nil { takeLabel(usage?.windows, when: isLabelProvider) }
+                }
             }
         }
 
@@ -316,6 +340,14 @@ public enum SnapshotBuilder {
               expiresAt.timeIntervalSince(now) < 2 * 86400
         else { return nil }
         return .orange
+    }
+
+    /// A card's heading: the provider's title, and the pi login in
+    /// parentheses when more than one login of that kind shows, so two
+    /// OpenRouter cards read "OpenRouter (openrouter)" and "OpenRouter
+    /// (orfree)". One login keeps the plain provider title.
+    private static func cardTitle(_ providerTitle: String, login: String, showing: Int) -> String {
+        showing > 1 ? "\(providerTitle) (\(login))" : providerTitle
     }
 
     // MARK: - Links

@@ -72,7 +72,7 @@ final class RendererSnapshotTests: XCTestCase {
                 UsageWindow(id: "seven_day", label: "Weekly", usedFraction: 0.40, resetsAt: nil),
             ])),
             openCodeGo: nil,
-            openRouter: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 3.37)),
+            openRouter: [LoginPoll(login: "openrouter", result: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 3.37)))],
             codexSeats: []
         )
     }

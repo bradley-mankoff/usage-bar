@@ -1,5 +1,19 @@
 import Foundation
 
+/// One pi login found by what it is, such as an OpenRouter key or a Token
+/// Harbor address: the pi provider name that names its Snapshot section and
+/// its `piProviders` entry, and the key pi keeps for it, read as pi reads
+/// it. The key is never logged.
+struct PiLogin: Equatable, Sendable {
+    let name: String
+    let key: String
+
+    init(name: String, key: String) {
+        self.name = name
+        self.key = key
+    }
+}
+
 /// One Codex seat's result in a poll, labeled by its login email.
 public struct SeatPoll: Sendable {
     public var email: String
@@ -15,37 +29,41 @@ public struct SeatPoll: Sendable {
     }
 }
 
-/// One Token Harbor login's result in a poll, labeled by its pi name.
-public struct TokenHarborPoll: Sendable {
-    /// The pi provider name the login was found under, which names its
-    /// Snapshot section and its `piProviders` entry.
+/// One login's result in a poll, labeled by its pi name: the name is the
+/// Snapshot section's id and its `piProviders` entry.
+public struct LoginPoll<Value: Sendable>: Sendable {
     public var login: String
-    public var result: Result<SubscriptionUsage, Error>?
+    public var result: Result<Value, Error>?
 
-    public init(login: String, result: Result<SubscriptionUsage, Error>? = nil) {
+    public init(login: String, result: Result<Value, Error>? = nil) {
         self.login = login
         self.result = result
     }
 }
 
 /// The results of one poll: one entry per card the bar can draw. A provider the
-/// config hides, or whose credential is missing or rejected, is nil.
+/// config hides is not polled at all. A login whose key is missing has no
+/// entry, and one whose key is refused (401 or 403) or expired has a nil
+/// result, so neither shows a card; another failure keeps its entry and shows
+/// a red notice.
 public struct Poll: Sendable {
     public var claude: Result<SubscriptionUsage, Error>?
     public var openCodeGo: Result<SubscriptionUsage, Error>?
     public var gemini: Result<SubscriptionUsage, Error>?
-    public var openRouter: Result<OpenRouter.Credits, Error>?
-    /// The first Token Harbor login found, with its result. One card per
-    /// login comes later in the Epic.
-    public var tokenHarbor: TokenHarborPoll?
+    /// Every OpenRouter login found, in pi-name order, each with its own
+    /// result; a refused key is nil for that login only.
+    public var openRouter: [LoginPoll<OpenRouter.Credits>]
+    /// Every Token Harbor login found, in pi-name order, each with its own
+    /// result; a refused key is nil for that login only.
+    public var tokenHarbor: [LoginPoll<SubscriptionUsage>]
     public var codexSeats: [SeatPoll]
 
     public init(
         claude: Result<SubscriptionUsage, Error>? = nil,
         openCodeGo: Result<SubscriptionUsage, Error>? = nil,
         gemini: Result<SubscriptionUsage, Error>? = nil,
-        openRouter: Result<OpenRouter.Credits, Error>? = nil,
-        tokenHarbor: TokenHarborPoll? = nil,
+        openRouter: [LoginPoll<OpenRouter.Credits>] = [],
+        tokenHarbor: [LoginPoll<SubscriptionUsage>] = [],
         codexSeats: [SeatPoll] = []
     ) {
         self.claude = claude
@@ -74,10 +92,14 @@ public enum Poller {
         async let gemini = optionalResult(.gemini, in: config) {
             try await Gemini.fetch(credentials: credentials)
         }
-        async let credits = optionalResult(.openRouter, in: config) {
-            try await OpenRouter.fetch(credentials: credentials)
-        }
-        async let harbor = tokenHarborPoll(in: config, credentials: credentials)
+        async let credits = loginPoll(
+            .openRouter, in: config,
+            logins: { OpenRouter.logins(from: credentials) }
+        ) { try await OpenRouter.fetch(key: $0) }
+        async let harbor = loginPoll(
+            .tokenHarbor, in: config,
+            logins: { TokenHarbor.logins(from: credentials) }
+        ) { try await TokenHarbor.fetch(key: $0) }
 
         var seats: [SeatPoll] = []
         if config.shownProviders.contains(.codex) {
@@ -106,21 +128,36 @@ public enum Poller {
         )
     }
 
-    /// The first Token Harbor login's result, or nil when the provider is
-    /// not configured, no login is signed in, or its key is missing. A
-    /// refused key (401 or 403) is nil too, through `capture`.
-    private static func tokenHarborPoll(
-        in config: Config, credentials: Credentials
-    ) async -> TokenHarborPoll? {
-        guard config.shownProviders.contains(.tokenHarbor),
-              let login = TokenHarbor.firstLogin(from: credentials)
-        else { return nil }
-        return TokenHarborPoll(
-            login: login.name,
-            result: await capture {
-                try await TokenHarbor.fetch(key: login.key)
+    /// Every login's result for one provider, or none when it is not shown.
+    /// Each login is asked on its own; a refused key (401 or 403) is nil
+    /// for that login only, through `capture`.
+    private static func loginPoll<Value: Sendable>(
+        _ provider: Config.Provider, in config: Config,
+        logins: () -> [PiLogin],
+        fetch: @escaping @Sendable (String) async throws -> Value
+    ) async -> [LoginPoll<Value>] {
+        guard config.shownProviders.contains(provider) else { return [] }
+        return await loginPolls(logins(), fetch: fetch)
+    }
+
+    /// Asks every login on its own and keeps the answers in pi-name order,
+    /// the poll's card order, whatever order they arrive in.
+    private static func loginPolls<Value: Sendable>(
+        _ logins: [PiLogin],
+        fetch: @escaping @Sendable (String) async throws -> Value
+    ) async -> [LoginPoll<Value>] {
+        await withTaskGroup(of: LoginPoll<Value>.self) { group in
+            for login in logins {
+                group.addTask {
+                    LoginPoll(login: login.name, result: await capture {
+                        try await fetch(login.key)
+                    })
+                }
             }
-        )
+            var polls: [LoginPoll<Value>] = []
+            for await poll in group { polls.append(poll) }
+            return polls.sorted { $0.login < $1.login }
+        }
     }
 
     /// Nil when the provider is hidden from the shown providers, so it is

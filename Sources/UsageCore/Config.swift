@@ -33,9 +33,8 @@ public struct Config: Equatable, Sendable {
             /// each kind carries: a subscription is one account with a
             /// fixed section id and pi logins; Codex is one account per
             /// seat, its section id and pi login made from the seat's
-            /// login; OpenRouter is one credit-balance account; Token
-            /// Harbor is one login's account, its section id and pi login
-            /// the login's own name.
+            /// login; OpenRouter and Token Harbor are one account per login,
+            /// its section id and pi login the login's own name.
             enum Accounts {
                 case subscription(
                     sectionID: String, piProviders: [String],
@@ -43,10 +42,10 @@ public struct Config: Equatable, Sendable {
                 )
                 case codexSeats(sectionID: @Sendable (String) -> String)
                 case credits(
-                    sectionID: String, piProviders: [String], subtitle: String,
-                    result: @Sendable (Poll) -> Result<OpenRouter.Credits, Error>?
+                    subtitle: String,
+                    result: @Sendable (Poll) -> [LoginPoll<OpenRouter.Credits>]
                 )
-                case tokenHarborLogin(result: @Sendable (Poll) -> TokenHarborPoll?)
+                case tokenHarborLogins(result: @Sendable (Poll) -> [LoginPoll<SubscriptionUsage>])
             }
         }
 
@@ -98,8 +97,6 @@ public struct Config: Equatable, Sendable {
                     menuBarWindowIDs: [OpenRouter.balanceWindowID],
                     windowID: { $0.id },
                     accounts: .credits(
-                        sectionID: "openrouter",
-                        piProviders: ["openrouter"],
                         subtitle: "credits",
                         result: { $0.openRouter }
                     )
@@ -109,7 +106,7 @@ public struct Config: Equatable, Sendable {
                     title: "Token Harbor",
                     menuBarWindowIDs: TokenHarbor.menuBarWindowIDs,
                     windowID: { $0.id },
-                    accounts: .tokenHarborLogin(result: { $0.tokenHarbor })
+                    accounts: .tokenHarborLogins(result: { $0.tokenHarbor })
                 )
             }
         }

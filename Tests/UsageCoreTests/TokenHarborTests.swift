@@ -18,7 +18,8 @@ final class TokenHarborTests: XCTestCase {
     func testRecordedAllowanceAnswerIs16PercentUsed() throws {
         let usage = try TokenHarbor.parse(Data(contentsOf: fixture("tokenharbor-allowance.json")))
 
-        XCTAssertEqual(usage.windows.first?.usedFraction ?? -1, 0.16, accuracy: 1e-9)
+        XCTAssertEqual(
+            try XCTUnwrap(usage.windows.first?.usedFraction), 0.16, accuracy: 1e-9)
     }
 
     func testRecordedAllowanceWindowResetsAtTheRecordedResetTime() throws {
@@ -114,7 +115,7 @@ final class TokenHarborTests: XCTestCase {
 
     /// The Token Harbor logins pi's model list holds in the fixture folder,
     /// beside the fixture auth file.
-    private func fixtureLogins() throws -> [TokenHarbor.Login] {
+    private func fixtureLogins() throws -> [PiLogin] {
         let config = try loadConfig(
             #"{"providers": ["tokenharbor"], "piAuthFile": "\#(fixture("tokenharbor/auth.json").path)"}"#)
         let credentials = Credentials.live(
@@ -131,7 +132,7 @@ final class TokenHarborTests: XCTestCase {
         auth: String = "{}",
         env: [String: String] = [:],
         shell: @escaping (String) -> String? = { _ in nil }
-    ) throws -> [TokenHarbor.Login] {
+    ) throws -> [PiLogin] {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("usage-bar-tokenharbor-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

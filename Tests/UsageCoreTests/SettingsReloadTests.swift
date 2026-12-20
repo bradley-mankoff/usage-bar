@@ -26,7 +26,7 @@ final class SettingsReloadTests: XCTestCase {
             snapshotFile: SnapshotFile(homeDirectory: home),
             poll: { config in
                 polledConfigs.mutate { $0.append(config) }
-                return Poll(claude: nil, openCodeGo: nil, openRouter: nil, codexSeats: [])
+                return Poll(claude: nil, openCodeGo: nil, codexSeats: [])
             }
         )
         let start = Date(timeIntervalSince1970: 1_700_000_000)
@@ -140,7 +140,7 @@ final class SettingsReloadTests: XCTestCase {
             claude: .success(SubscriptionUsage(name: "Claude", plan: "Max", windows: [
                 UsageWindow(id: "five_hour", label: "5 Hour", usedFraction: claudeFraction, resetsAt: nil),
             ])),
-            openCodeGo: nil, openRouter: nil, codexSeats: []
+            openCodeGo: nil, codexSeats: []
         )
     }
 
