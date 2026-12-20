@@ -86,9 +86,9 @@ public enum TokenHarbor {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let percent = (root["plan_used_pct"] as? NSNumber)?.doubleValue
         else { throw UsageError.badResponse("Token Harbor usage") }
-        let plan = (root["plan_name"] as? String).flatMap {
-            $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
-        }
+        let plan = (root["plan_name"] as? String)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .flatMap { $0.isEmpty ? nil : $0 }
         return SubscriptionUsage(
             name: "Token Harbor",
             plan: plan,

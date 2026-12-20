@@ -46,7 +46,7 @@ final class TokenHarborTests: XCTestCase {
 
     // MARK: - Finding logins in pi's model list
 
-    func testEveryProviderAtATokenHarborAddressIsOneLoginNamedByItsPiKey() throws {
+    func testEveryProviderAtATokenHarborAddressIsOneLoginNamedByItsPiProviderName() throws {
         let logins = try fixtureLogins()
 
         XCTAssertEqual(logins.map(\.name).sorted(), ["harbor-two", "tokenharbor"])

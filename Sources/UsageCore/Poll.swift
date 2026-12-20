@@ -29,7 +29,7 @@ public struct TokenHarborPoll: Sendable {
 }
 
 /// The results of one poll: one entry per card the bar can draw. A provider the
-/// config does not list, or whose credential is missing or rejected, is nil.
+/// config hides, or whose credential is missing or rejected, is nil.
 public struct Poll: Sendable {
     public var claude: Result<SubscriptionUsage, Error>?
     public var openCodeGo: Result<SubscriptionUsage, Error>?
@@ -57,7 +57,7 @@ public struct Poll: Sendable {
     }
 }
 
-/// Polls the providers the config lists, reading only their credentials.
+/// Polls the providers the config shows, reading only their credentials.
 public enum Poller {
     /// Polls this Mac's providers the way the app does.
     public static func poll(config: Config) async -> Poll {
@@ -80,7 +80,7 @@ public enum Poller {
         async let harbor = tokenHarborPoll(in: config, credentials: credentials)
 
         var seats: [SeatPoll] = []
-        if config.providers.contains(.codex) {
+        if config.shownProviders.contains(.codex) {
             let logins = Codex.loadSeats(from: credentials)
             await withTaskGroup(of: SeatPoll.self) { group in
                 for seat in logins {
@@ -112,7 +112,7 @@ public enum Poller {
     private static func tokenHarborPoll(
         in config: Config, credentials: Credentials
     ) async -> TokenHarborPoll? {
-        guard config.providers.contains(.tokenHarbor),
+        guard config.shownProviders.contains(.tokenHarbor),
               let login = TokenHarbor.firstLogin(from: credentials)
         else { return nil }
         return TokenHarborPoll(
@@ -123,13 +123,13 @@ public enum Poller {
         )
     }
 
-    /// Nil when the provider is not configured, so an unlisted provider is
+    /// Nil when the provider is hidden from the shown providers, so it is
     /// never fetched and its credentials are never read.
     private static func optionalResult<T>(
         _ provider: Config.Provider, in config: Config,
         _ body: @escaping @Sendable () async throws -> T
     ) async -> Result<T, Error>? {
-        guard config.providers.contains(provider) else { return nil }
+        guard config.shownProviders.contains(provider) else { return nil }
         return await capture(body)
     }
 

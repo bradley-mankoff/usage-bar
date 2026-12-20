@@ -57,7 +57,7 @@ public struct UsageSnapshot: Sendable {
 /// (Claude's last good numbers carry through as they do into the menu); the
 /// snapshot program passes one fresh poll.
 ///
-/// Sections follow the config's provider order, Codex seats sorted by
+/// Sections follow the shown providers' order, Codex seats sorted by
 /// email as today, links last. A missing or expired sign-in (a nil result)
 /// has no section, as in the menu; another failure is a red notice naming
 /// the account and the plain error. Nothing taken from a credential appears
@@ -92,7 +92,7 @@ public enum SnapshotBuilder {
         // this loop only follows the shape those facts declare.
         var labelWindows: [UsageWindow]?
 
-        for provider in config.providers {
+        for provider in config.shownProviders {
             let facts = provider.facts
             let isLabelProvider = provider == config.menuBar
             switch facts.accounts {

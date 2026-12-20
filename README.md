@@ -26,9 +26,9 @@ the three bars look alike and the menu, the file and the status page cannot disa
 menu's Refresh button asks the providers at once when tapped, even inside `refreshSeconds`;
 its "Updated" time is the Snapshot's `generatedAt`, the last refresh, which may rewrite the
 same provider results between asks. A provider with no credential, or whose sign-in has
-expired, is hidden rather than shown as an error. A config file can choose the providers,
-the menu bar label, the pi auth file, the refresh interval and extra link cards; see
-[Configuration](#configuration).
+expired, is hidden rather than shown as an error. A config file can order the providers,
+hide some, choose the menu bar label, the pi auth file, the refresh interval and extra link
+cards; see [Configuration](#configuration).
 
 ## Install
 
@@ -63,19 +63,21 @@ Snapshot file at `~/.local/state/bars/usage-bar.json` is written only by the run
 optional argument names a different settings file.
 
 `usage-bar-config get` prints
-the settings the status page's settings window offers — the providers shown, the label's
-provider, the refresh interval and the link cards, in bar-kit's `bar-config/1` format, with
-their allowed choices and limits — and `usage-bar-config set` reads any subset of new
-values on standard input, checks them, saves them to the config file atomically and prints
-the new document; a bad value is refused with one plain sentence naming the field and
-nothing is changed. The pi auth file path is never offered and is kept as it is.
+the settings the status page's settings window offers — the provider order, the hidden
+providers, the label's provider, the refresh interval and the link cards, in bar-kit's
+`bar-config/1` format, with their allowed choices and limits — and `usage-bar-config set`
+reads any subset of new values on standard input, checks them, saves them to the config
+file atomically and prints the new document; a bad value is refused with one plain
+sentence naming the field and nothing is changed. The pi auth file path is never offered
+and is kept as it is.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `providers` | `["claude", "opencode-go", "gemini", "codex", "openrouter", "tokenharbor"]` | The providers to poll, in the order their cards appear in the menu. Only these providers are polled and only their credentials are read (Gemini reads no credential: it runs agy, which must be signed in). Codex draws one card per seat. An empty list shows no provider cards. |
-| `menuBar` | `"claude"` | Which provider's windows the menu bar label shows, using that provider's first two windows: Claude's five-hour then weekly, OpenCode Go's rolling then weekly, Gemini's five-hour then weekly, the first Codex seat's five-hour then weekly, OpenRouter's share of its credits used, or Token Harbor's weekly use. If that provider is not in `providers`, the label shows `?`. |
+| `providers` | `["claude", "opencode-go", "gemini", "codex", "openrouter", "tokenharbor"]` | The order the provider cards appear in the menu. It sets the order only: a provider it does not name still shows, after the named ones, in the default order (Claude, OpenCode Go, Gemini, Codex, OpenRouter, Token Harbor), so an empty list means no particular order, not no cards. Every shown provider is polled and its credentials read (Gemini reads no credential: it runs agy, which must be signed in). Codex draws one card per seat. A provider in `hidden` is left out. |
+| `hidden` | `[]` | Providers never polled and never shown, even when `providers` names them; their credentials are never read. It wins over `providers`. |
+| `menuBar` | `"claude"` | Which provider's windows the menu bar label shows, using that provider's first two windows: Claude's five-hour then weekly, OpenCode Go's rolling then weekly, Gemini's five-hour then weekly, the first Codex seat's five-hour then weekly, OpenRouter's share of its credits used, or Token Harbor's weekly use. If that provider is hidden or has no login, the label shows `?`. |
 | `piAuthFile` | `"~/.pi/agent/auth.json"` | pi's auth file: the OAuth logins and API keys the bar reads for Claude, Codex, OpenCode Go and OpenRouter. Token Harbor's login is found in the model list (`models.json`) beside it. The Claude Code Keychain item is still read when `claude` is polled. |
-| `refreshSeconds` | `60` | How often the configured providers are polled, in seconds, from 60 to 3600. A value outside that range is read as the nearer limit. The menu's Refresh button polls at once when tapped, whatever this says. |
+| `refreshSeconds` | `60` | How often the shown providers are polled, in seconds, from 60 to 3600. A value outside that range is read as the nearer limit. The menu's Refresh button polls at once when tapped, whatever this says. |
 | `links` | `[]` | Extra link cards after the provider cards. Each entry has a `title` and a `url`, and the menu shows it as a link that opens the URL in the default browser. |
 
 A config that pins every key and adds a link card:
@@ -83,6 +85,7 @@ A config that pins every key and adds a link card:
 ```json
 {
   "providers": ["claude", "opencode-go", "gemini", "codex", "openrouter", "tokenharbor"],
+  "hidden": [],
   "menuBar": "claude",
   "piAuthFile": "~/.pi/agent/auth.json",
   "refreshSeconds": 60,

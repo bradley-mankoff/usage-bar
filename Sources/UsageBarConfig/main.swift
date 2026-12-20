@@ -3,7 +3,7 @@ import BarSnapshot
 import UsageCore
 
 /// usage-bar-config: usage-bar's settings as bar-config/1, for a person or
-/// program on this Mac to read and change. `get` prints the four settings
+/// program on this Mac to read and change. `get` prints the five settings
 /// fields with their limits; `set` reads any subset of values on standard
 /// input, checks them, rewrites the settings file atomically and prints
 /// the new document — or refuses with one plain sentence naming the field

@@ -53,14 +53,13 @@ final class SnapshotBuilderTests: XCTestCase {
         XCTAssertEqual(built.snapshot.label.color, .red)
     }
 
-    func testLabelShowsQuestionMarkWhenTheLabelProviderIsNotInProviders() {
-        // The label's provider was removed from providers (a settings
-        // reload), but the held Claude result is still in the poll:
-        // the label must not read windows from a provider that is no
-        // longer listed, so it shows "?" as the README says.
+    func testLabelShowsQuestionMarkWhenTheLabelProviderIsHidden() {
+        // The label's provider is hidden, but the held Claude result is
+        // still in the poll: the label must not read windows from a
+        // hidden provider, so it shows "?" as the README says.
         let claude = claudeUsage(fiveHour: 0.12, weekly: 0.40)
         let built = build(
-            config: makeConfig(providers: [.openCodeGo], menuBar: .claude),
+            config: makeConfig(providers: [.claude, .openCodeGo], hidden: [.claude], menuBar: .claude),
             poll: Poll(claude: .success(claude), openCodeGo: nil, openRouter: nil, codexSeats: [])
         )
 
@@ -536,11 +535,12 @@ final class SnapshotBuilderTests: XCTestCase {
     }
 
     private func makeConfig(
-        providers: [Config.Provider], refreshSeconds: Int = 60,
+        providers: [Config.Provider], hidden: [Config.Provider] = [],
+        refreshSeconds: Int = 60,
         menuBar: Config.Provider = .claude, links: [Config.Link] = []
     ) -> Config {
         Config(
-            providers: providers, menuBar: menuBar,
+            providers: providers, hidden: hidden, menuBar: menuBar,
             piAuthFile: URL(fileURLWithPath: "/nonexistent/auth.json"),
             refreshSeconds: refreshSeconds, links: links
         )

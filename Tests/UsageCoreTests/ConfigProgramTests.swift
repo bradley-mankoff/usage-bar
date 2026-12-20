@@ -22,8 +22,8 @@ final class ConfigProgramTests: XCTestCase {
             .deletingLastPathComponent() // repo root
     }
 
-    func testGetPrintsFourFieldsInBarConfig1WithLimitsAndNoSignInPathField() throws {
-        let (_, configFile, authPath) = try makeConfigFile()
+    func testGetPrintsFiveFieldsInBarConfig1WithLimitsAndNoSignInPathField() throws {
+        let (_, configFile, authPath) = try makeConfigFile(hidden: ["gemini"])
 
         let (status, output) = try run(arguments: ["get", configFile.path], input: Data())
 
@@ -32,15 +32,24 @@ final class ConfigProgramTests: XCTestCase {
         XCTAssertEqual(document.schema, "bar-config/1")
         XCTAssertEqual(document.source, "usage-bar")
         XCTAssertEqual(document.fields.map(\.id),
-                       ["providers", "labelProvider", "refreshSeconds", "links"],
-                       "exactly the four fields the settings window offers")
+                       ["providers", "hidden", "labelProvider", "refreshSeconds", "links"],
+                       "exactly the five fields the settings window offers")
 
         let providers = try XCTUnwrap(document.fields.first { $0.id == "providers" })
+        XCTAssertEqual(providers.name, "Provider order")
         XCTAssertEqual(providers.kind, .choices)
         XCTAssertEqual(providers.value, .choices(["codex", "claude"]),
-                       "providers shown in the file's order")
+                       "the order named in the file")
         XCTAssertEqual(providers.choices?.map(\.id),
                        ["claude", "opencode-go", "gemini", "codex", "openrouter", "tokenharbor"])
+
+        let hidden = try XCTUnwrap(document.fields.first { $0.id == "hidden" })
+        XCTAssertEqual(hidden.name, "Hidden providers")
+        XCTAssertEqual(hidden.kind, .choices)
+        XCTAssertEqual(hidden.value, .choices(["gemini"]))
+        XCTAssertEqual(hidden.choices?.map(\.id),
+                       ["claude", "opencode-go", "gemini", "codex", "openrouter", "tokenharbor"],
+                       "every provider is a choice to hide")
 
         let labelProvider = try XCTUnwrap(document.fields.first { $0.id == "labelProvider" })
         XCTAssertEqual(labelProvider.kind, .choice)
@@ -170,6 +179,42 @@ final class ConfigProgramTests: XCTestCase {
 
         XCTAssertEqual(refusal.field, "providers")
         XCTAssertTrue(refusal.text.contains("providers"), "the one sentence names the field")
+    }
+
+    func testSetWritesTheHiddenProvidersInTheFile() throws {
+        let (_, configFile, _) = try makeConfigFile()
+
+        let (status, _) = try run(
+            arguments: ["set", configFile.path],
+            input: Data(#"{"schema":"bar-config/1","values":{"hidden":["gemini","tokenharbor"]}}"#.utf8)
+        )
+
+        XCTAssertEqual(status, 0)
+        let root = try savedRoot(of: configFile)
+        XCTAssertEqual(root["hidden"] as? [String], ["gemini", "tokenharbor"])
+    }
+
+    func testHiddenAcceptedBySetIsShownByTheNextGet() throws {
+        let (_, configFile, _) = try makeConfigFile()
+        let setResult = try run(
+            arguments: ["set", configFile.path],
+            input: Data(#"{"schema":"bar-config/1","values":{"hidden":["gemini"]}}"#.utf8)
+        )
+        XCTAssertEqual(setResult.status, 0)
+
+        let (getStatus, getOutput) = try run(arguments: ["get", configFile.path], input: Data())
+
+        XCTAssertEqual(getStatus, 0)
+        let document = try SettingsDocument.decode(getOutput)
+        XCTAssertEqual(document.fields.first { $0.id == "hidden" }?.value, .choices(["gemini"]))
+    }
+
+    func testSetRefusesAProviderOutsideTheHiddenChoicesAndChangesNothing() throws {
+        let refusal = try runSetExpectingRefusal(
+            #"{"schema":"bar-config/1","values":{"hidden":["not-a-provider"]}}"#)
+
+        XCTAssertEqual(refusal.field, "hidden")
+        XCTAssertTrue(refusal.text.contains("hidden"), "the one sentence names the field")
     }
 
     func testSetRefusesAnIntervalUnderSixtyAndChangesNothing() throws {
@@ -338,8 +383,13 @@ final class ConfigProgramTests: XCTestCase {
 
     /// The settings file after a `set`, read back as the JSON object it holds.
     private func savedRoot(_ saved: GoodSet) throws -> [String: Any] {
+        try savedRoot(of: saved.configFile)
+    }
+
+    /// One settings file, read back as the JSON object it holds.
+    private func savedRoot(of configFile: URL) throws -> [String: Any] {
         try XCTUnwrap(
-            try JSONSerialization.jsonObject(with: Data(contentsOf: saved.configFile)) as? [String: Any])
+            try JSONSerialization.jsonObject(with: Data(contentsOf: configFile)) as? [String: Any])
     }
 
     /// A `set` input whose one link has an address that is not http or
@@ -370,14 +420,17 @@ final class ConfigProgramTests: XCTestCase {
 
     /// A temporary settings file with every key the app reads, plus a key no
     /// field manages. Returns the folder, the file and its sign-in path.
-    private func makeConfigFile(refreshSeconds: Int = 120) throws -> (folder: URL, configFile: URL, authPath: String) {
+    private func makeConfigFile(
+        refreshSeconds: Int = 120, hidden: [String] = []
+    ) throws -> (folder: URL, configFile: URL, authPath: String) {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("usage-bar-config-program-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         let authPath = folder.appendingPathComponent("auth.json").path
         let configFile = folder.appendingPathComponent("config.json")
-        try Data("{\"providers\": [\"codex\", \"claude\"], \"menuBar\": \"codex\", \"piAuthFile\": \"\(authPath)\", \"refreshSeconds\": \(refreshSeconds), \"links\": [{\"title\": \"Usage page\", \"url\": \"https://example.com/usage\"}], \"customKey\": \"keep-me\"}".utf8).write(to: configFile)
+        let hiddenJSON = hidden.map { "\"\($0)\"" }.joined(separator: ", ")
+        try Data("{\"providers\": [\"codex\", \"claude\"], \"hidden\": [\(hiddenJSON)], \"menuBar\": \"codex\", \"piAuthFile\": \"\(authPath)\", \"refreshSeconds\": \(refreshSeconds), \"links\": [{\"title\": \"Usage page\", \"url\": \"https://example.com/usage\"}], \"customKey\": \"keep-me\"}".utf8).write(to: configFile)
         return (folder, configFile, authPath)
     }
 

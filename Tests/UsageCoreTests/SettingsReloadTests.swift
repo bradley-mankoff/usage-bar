@@ -124,7 +124,7 @@ final class SettingsReloadTests: XCTestCase {
     }
 
     /// Writes one settings file naming `authPath` as the sign-in file, with
-    /// the providers shown, the Label's provider and the refresh interval
+    /// the provider order, the Label's provider and the refresh interval
     /// the test is about.
     private func writeSettings(
         to configFile: URL, authPath: String,
