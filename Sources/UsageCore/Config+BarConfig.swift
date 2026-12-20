@@ -3,11 +3,11 @@ import BarSnapshot
 
 extension Config {
     /// This config as the bar-config/1 settings document `usage-bar-config
-    /// get` prints: four fields — the providers shown, the Label's
-    /// provider, the refresh interval and the link cards. The sign-in file
-    /// path (`piAuthFile`) is deliberately not a field, so nothing typed in
-    /// the settings window can point the bar at the wrong sign-ins and hide
-    /// every account.
+    /// get` prints: five fields — the provider order, the hidden providers,
+    /// the Label's provider, the refresh interval and the link cards. The
+    /// sign-in file path (`piAuthFile`) is deliberately not a field, so
+    /// nothing typed in the settings window can point the bar at the wrong
+    /// sign-ins and hide every account.
     public func settingsDocument() -> SettingsDocument {
         let choices = Provider.allCases.map {
             SettingsChoice(id: $0.rawValue, text: $0.title)
@@ -17,10 +17,17 @@ extension Config {
             title: "Usage Bar Settings",
             fields: [
                 SettingsField(
-                    id: "providers", name: "Providers shown",
-                    help: "The providers whose cards the menu shows, in order.",
+                    id: "providers", name: "Provider order",
+                    help: "The order the provider cards appear in; providers not listed follow in the default order.",
                     group: "Providers", kind: .choices,
                     value: .choices(providers.map(\.rawValue)),
+                    choices: choices
+                ),
+                SettingsField(
+                    id: "hidden", name: "Hidden providers",
+                    help: "Providers never polled or shown, even when they are listed in the order above.",
+                    group: "Providers", kind: .choices,
+                    value: .choices(hidden.map(\.rawValue)),
                     choices: choices
                 ),
                 SettingsField(
@@ -92,6 +99,8 @@ extension Config {
             switch field.id {
             case "providers":
                 if case .choices(let ids) = field.value { root["providers"] = ids }
+            case "hidden":
+                if case .choices(let ids) = field.value { root["hidden"] = ids }
             case "labelProvider":
                 if let id = field.value.stringValue { root["menuBar"] = id }
             case "refreshSeconds":

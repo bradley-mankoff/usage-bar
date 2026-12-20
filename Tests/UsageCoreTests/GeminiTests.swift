@@ -256,7 +256,7 @@ final class GeminiTests: XCTestCase {
 
     // MARK: - Config and Snapshot
 
-    func testConfigChoosesGeminiForProvidersShownAndForTheLabel() throws {
+    func testConfigChoosesGeminiForTheLabel() throws {
         let config = try loadConfig(#"{"providers": ["gemini"], "menuBar": "gemini"}"#)
 
         XCTAssertEqual(config.providers, [.gemini])
@@ -325,7 +325,9 @@ final class GeminiTests: XCTestCase {
     /// Gemini card must never come from the Keychain.
     private func pollGemini(agyCandidates: [URL], timeout: TimeInterval = Gemini.usageTimeout) async -> Poll {
         let config = Config(
-            providers: [.gemini], menuBar: .gemini,
+            providers: [.gemini],
+            hidden: Config.Provider.allCases.filter { $0 != .gemini },
+            menuBar: .gemini,
             piAuthFile: FileManager.default.temporaryDirectory
                 .appendingPathComponent("usage-bar-gemini-auth-\(UUID().uuidString).json"),
             refreshSeconds: 60, links: []

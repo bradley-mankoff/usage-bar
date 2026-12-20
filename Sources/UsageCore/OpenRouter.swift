@@ -32,10 +32,7 @@ public enum OpenRouter {
         }
     }
 
-    static func fetch(credentials: Credentials) async throws -> Credits {
-        guard let key = apiKey(from: credentials) else {
-            throw UsageError.missingCredential("no OpenRouter key (OPENROUTER_API_KEY or pi's auth.json)")
-        }
+    static func fetch(key: String) async throws -> Credits {
         let body = try await HTTP.get("https://openrouter.ai/api/v1/credits", headers: [
             "Authorization": "Bearer \(key)",
         ], what: "OpenRouter credits")
@@ -52,9 +49,23 @@ public enum OpenRouter {
         return Credits(totalCredits: total, totalUsage: used)
     }
 
-    /// `OPENROUTER_API_KEY`, then the `openrouter` entry in the configured pi
-    /// auth.json.
-    static func apiKey(from credentials: Credentials) -> String? {
-        credentials.env("OPENROUTER_API_KEY") ?? credentials.piApiKey(provider: "openrouter")
+    /// Every OpenRouter login, in pi-name order: each `api_key` entry in
+    /// pi's auth file whose key begins `sk-or-`, named by its pi provider
+    /// name, and `OPENROUTER_API_KEY` as the login named `openrouter` (it
+    /// wins over an auth entry of that name, as it always has). A login
+    /// with no key is left out, so a missing key shows no card.
+    static func logins(from credentials: Credentials) -> [PiLogin] {
+        var keys: [String: String] = [:]
+        for (name, entry) in credentials.piAuth {
+            guard entry["type"] as? String == "api_key",
+                  let key = entry["key"] as? String, key.hasPrefix("sk-or-")
+            else { continue }
+            keys[name] = key
+        }
+        if let environmentKey = credentials.env("OPENROUTER_API_KEY") {
+            keys["openrouter"] = environmentKey
+        }
+        return keys.sorted { $0.key < $1.key }
+            .map { PiLogin(name: $0.key, key: $0.value) }
     }
 }

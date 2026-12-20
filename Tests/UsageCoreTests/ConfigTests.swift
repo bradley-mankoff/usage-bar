@@ -7,7 +7,8 @@ final class ConfigTests: XCTestCase {
     func testWithNoConfigFileEveryProviderIsPolledInItsUsualOrder() {
         let config = Config.load(from: missingConfigFile())
 
-        XCTAssertEqual(config.providers, [.claude, .openCodeGo, .gemini, .codex, .openRouter])
+        XCTAssertEqual(config.shownProviders,
+                       [.claude, .openCodeGo, .gemini, .codex, .openRouter, .tokenHarbor])
     }
 
     func testWithNoConfigFileTheBarLabelsItselfWithClaude() {
@@ -45,6 +46,50 @@ final class ConfigTests: XCTestCase {
         let config = try loadConfig(#"{"providers": ["openrouter", "claude"]}"#)
 
         XCTAssertEqual(config.providers, [.openRouter, .claude])
+    }
+
+    func testProvidersOnlySetTheOrderAndEveryOtherProviderFollowsInTheDefaultOrder() throws {
+        let config = try loadConfig(#"{"providers": ["claude", "codex"]}"#)
+
+        XCTAssertEqual(config.shownProviders,
+                       [.claude, .codex, .openCodeGo, .gemini, .openRouter, .tokenHarbor])
+    }
+
+    func testHiddenWinsOverProviders() throws {
+        let config = try loadConfig(
+            #"{"providers": ["claude", "codex"], "hidden": ["codex", "gemini"]}"#)
+
+        XCTAssertEqual(config.shownProviders, [.claude, .openCodeGo, .openRouter, .tokenHarbor])
+    }
+
+    func testAnEmptyProvidersListMeansNoParticularOrder() throws {
+        let config = try loadConfig(#"{"providers": []}"#)
+
+        XCTAssertEqual(config.shownProviders,
+                       [.claude, .openCodeGo, .gemini, .codex, .openRouter, .tokenHarbor])
+    }
+
+    func testThisMacsCurrentSettingsFileStillLoadsAndShowsTokenHarborLast() throws {
+        // The settings file on this Mac when the Bead was written: five
+        // providers, Claude in the label, a minute's refresh and the Jev link.
+        let config = try loadConfig("""
+            {"links": [{"title": "Jev", "url": "https://console.typesafe.ai/usage"}],
+             "menuBar": "claude",
+             "providers": ["claude", "opencode-go", "gemini", "codex", "openrouter"],
+             "refreshSeconds": 60}
+            """)
+
+        XCTAssertEqual(config.links.map(\.title), ["Jev"],
+                       "the file was read, not replaced by the default")
+        XCTAssertEqual(config.shownProviders,
+                       [.claude, .openCodeGo, .gemini, .codex, .openRouter, .tokenHarbor])
+    }
+
+    func testTokenHarborCanBeNamedInProvidersAndTheLabel() throws {
+        let config = try loadConfig(#"{"providers": ["tokenharbor"], "menuBar": "tokenharbor"}"#)
+
+        XCTAssertEqual(config.providers, [.tokenHarbor])
+        XCTAssertEqual(config.menuBar, .tokenHarbor)
     }
 
     func testTheConfigChoosesTheMenuBarProvider() throws {

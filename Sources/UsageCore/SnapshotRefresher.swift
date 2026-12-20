@@ -70,7 +70,7 @@ public actor SnapshotRefresher {
 
     /// The results the Snapshot is built from: the last poll's, with
     /// Claude's last good result kept through a failed poll.
-    private var held = Poll(claude: nil, openCodeGo: nil, openRouter: nil, codexSeats: [])
+    private var held = Poll()
     /// When the providers were last asked, or nil before the first ask.
     private var lastPolledAt: Date?
     /// The ask currently running, if any: a refresh that arrives while
@@ -206,6 +206,7 @@ public actor SnapshotRefresher {
             self.held.openCodeGo = fresh.openCodeGo
             self.held.gemini = fresh.gemini
             self.held.openRouter = fresh.openRouter
+            self.held.tokenHarbor = fresh.tokenHarbor
             self.held.codexSeats = fresh.codexSeats
             self.lastPolledAt = now
             self.lastCompletedAskGeneration = generationAtAsk

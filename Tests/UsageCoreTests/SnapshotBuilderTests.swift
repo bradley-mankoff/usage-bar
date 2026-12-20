@@ -46,22 +46,21 @@ final class SnapshotBuilderTests: XCTestCase {
         let claude = claudeUsage(fiveHour: 0.12, weekly: 0.85)
         let built = build(
             config: makeConfig(providers: [.claude]),
-            poll: Poll(claude: .success(claude), openCodeGo: nil, openRouter: nil, codexSeats: [])
+            poll: Poll(claude: .success(claude), openCodeGo: nil, codexSeats: [])
         )
 
         XCTAssertEqual(built.snapshot.label.text, "12% \u{00B7} 85%")
         XCTAssertEqual(built.snapshot.label.color, .red)
     }
 
-    func testLabelShowsQuestionMarkWhenTheLabelProviderIsNotInProviders() {
-        // The label's provider was removed from providers (a settings
-        // reload), but the held Claude result is still in the poll:
-        // the label must not read windows from a provider that is no
-        // longer listed, so it shows "?" as the README says.
+    func testLabelShowsQuestionMarkWhenTheLabelProviderIsHidden() {
+        // The label's provider is hidden, but the held Claude result is
+        // still in the poll: the label must not read windows from a
+        // hidden provider, so it shows "?" as the README says.
         let claude = claudeUsage(fiveHour: 0.12, weekly: 0.40)
         let built = build(
-            config: makeConfig(providers: [.openCodeGo], menuBar: .claude),
-            poll: Poll(claude: .success(claude), openCodeGo: nil, openRouter: nil, codexSeats: [])
+            config: makeConfig(providers: [.claude, .openCodeGo], hidden: [.claude], menuBar: .claude),
+            poll: Poll(claude: .success(claude), openCodeGo: nil, codexSeats: [])
         )
 
         XCTAssertEqual(built.snapshot.label.text, "?")
@@ -72,7 +71,7 @@ final class SnapshotBuilderTests: XCTestCase {
         let claude = claudeUsage(fiveHour: 0.12, weekly: 0.40)
         let built = build(
             config: makeConfig(providers: [.claude]),
-            poll: Poll(claude: .success(claude), openCodeGo: nil, openRouter: nil, codexSeats: [])
+            poll: Poll(claude: .success(claude), openCodeGo: nil, codexSeats: [])
         )
 
         XCTAssertEqual(built.snapshot.label.text, "12% \u{00B7} 40%")
@@ -88,7 +87,7 @@ final class SnapshotBuilderTests: XCTestCase {
                 name: "OpenCode Go", plan: nil,
                 windows: [UsageWindow(id: "rolling", label: "5 Hour", usedFraction: 0.04, resetsAt: nil)]
             )),
-            openRouter: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 3.37)),
+            openRouter: [LoginPoll(login: "openrouter", result: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 3.37)))],
             codexSeats: [
                 SeatPoll(email: "b-seat@example.com", login: "codex-b", result: .success(codexUsage(email: "b-seat@example.com"))),
                 SeatPoll(email: "a-seat@example.com", login: "openai-codex", result: .success(codexUsage(email: "a-seat@example.com"))),
@@ -152,7 +151,6 @@ final class SnapshotBuilderTests: XCTestCase {
                     UsageWindow(id: "monthly", label: "Monthly", usedFraction: 0.72, resetsAt: nil),
                 ]
             )),
-            openRouter: nil,
             codexSeats: [
                 SeatPoll(email: "a-seat@example.com", login: "codex-a", result: .success(codexUsage(email: "a-seat@example.com"))),
             ]
@@ -175,7 +173,7 @@ final class SnapshotBuilderTests: XCTestCase {
         let poll = Poll(
             claude: .success(claudeUsage(fiveHour: 0.12)),
             openCodeGo: .success(SubscriptionUsage(name: "OpenCode Go", plan: nil, windows: [])),
-            openRouter: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 3.37)),
+            openRouter: [LoginPoll(login: "openrouter", result: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 3.37)))],
             codexSeats: [
                 SeatPoll(email: "a-seat@example.com", login: "codex-a", result: .success(codexUsage(email: "a-seat@example.com"))),
             ]
@@ -198,7 +196,6 @@ final class SnapshotBuilderTests: XCTestCase {
         let poll = Poll(
             claude: nil,
             openCodeGo: nil,
-            openRouter: nil,
             codexSeats: [
                 SeatPoll(email: "gone-seat@example.com", login: "codex-gone", result: nil),
             ]
@@ -214,7 +211,7 @@ final class SnapshotBuilderTests: XCTestCase {
     func testAnotherFailureIsARedNoticeNamingTheAccountAndThePlainError() throws {
         let poll = Poll(
             claude: .failure(UsageError.http(500, "Claude usage")),
-            openCodeGo: nil, openRouter: nil, codexSeats: []
+            openCodeGo: nil, codexSeats: []
         )
         let built = build(config: makeConfig(providers: [.claude]), poll: poll)
 
@@ -286,7 +283,7 @@ final class SnapshotBuilderTests: XCTestCase {
         var codex = codexUsage(email: "a-seat@example.com")
         codex.note = "Your workspace is out of credits. Add credits to continue using Codex."
         let poll = Poll(
-            claude: nil, openCodeGo: nil, openRouter: nil,
+            claude: nil, openCodeGo: nil,
             codexSeats: [SeatPoll(email: "a-seat@example.com", login: "codex-a", result: .success(codex))]
         )
         let built = build(config: makeConfig(providers: [.codex]), poll: poll)
@@ -318,7 +315,7 @@ final class SnapshotBuilderTests: XCTestCase {
         var codex = SubscriptionUsage(name: "Codex", plan: "a-seat@example.com", windows: [])
         codex.note = "Your workspace is out of credits. Add credits to continue using Codex."
         let poll = Poll(
-            claude: nil, openCodeGo: nil, openRouter: nil,
+            claude: nil, openCodeGo: nil,
             codexSeats: [SeatPoll(email: "a-seat@example.com", login: "codex-a", result: .success(codex))]
         )
         let built = build(config: makeConfig(providers: [.codex]), poll: poll)
@@ -338,7 +335,7 @@ final class SnapshotBuilderTests: XCTestCase {
     func testSignedInAccountWithNoWindowsShowsNoRateLimitWindowsReported() throws {
         let poll = Poll(
             claude: .success(SubscriptionUsage(name: "Claude", plan: "Max", windows: [])),
-            openCodeGo: nil, openRouter: nil, codexSeats: []
+            openCodeGo: nil, codexSeats: []
         )
         let built = build(config: makeConfig(providers: [.claude]), poll: poll)
 
@@ -363,7 +360,7 @@ final class SnapshotBuilderTests: XCTestCase {
     func testOpenRouterBalanceMeterShowsDollarsLeftAndNoReset() throws {
         let poll = Poll(
             claude: nil, openCodeGo: nil,
-            openRouter: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 3.37)),
+            openRouter: [LoginPoll(login: "openrouter", result: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 3.37)))],
             codexSeats: []
         )
         let built = build(config: makeConfig(providers: [.openRouter]), poll: poll)
@@ -381,6 +378,88 @@ final class SnapshotBuilderTests: XCTestCase {
         XCTAssertNil(item.resetsAt)
     }
 
+    func testTwoOpenRouterLoginsAreTwoCreditSectionsNamedForTheirPiLogins() throws {
+        let built = build(
+            config: makeConfig(providers: [.openRouter]),
+            poll: twoOpenRouterLogins
+        )
+
+        XCTAssertEqual(metersSections(built.snapshot).map(\.id), ["openrouter", "orfree"])
+    }
+
+    func testTwoOpenRouterLoginsAreTitledWithTheirPiLogins() throws {
+        let built = build(
+            config: makeConfig(providers: [.openRouter]),
+            poll: twoOpenRouterLogins
+        )
+
+        XCTAssertEqual(
+            metersSections(built.snapshot).map(\.title),
+            ["OpenRouter (openrouter)", "OpenRouter (orfree)"]
+        )
+    }
+
+    func testTwoOpenRouterLoginsNameTheirPiLoginsAsPiProviders() throws {
+        let built = build(
+            config: makeConfig(providers: [.openRouter]),
+            poll: twoOpenRouterLogins
+        )
+
+        let sections = try encodedSections(built)
+        XCTAssertEqual(sections["openrouter"]?["piProviders"] as? [String], ["openrouter"])
+        XCTAssertEqual(sections["orfree"]?["piProviders"] as? [String], ["orfree"])
+    }
+
+    func testARefusedOpenRouterLoginShowsNoCardWhileTheOtherShows() throws {
+        // A refused key arrives as a nil result: `Poller.capture` hides
+        // HTTP 401 and 403 for every login.
+        let built = build(
+            config: makeConfig(providers: [.openRouter]),
+            poll: Poll(openRouter: [
+                LoginPoll(login: "openrouter", result: nil),
+                LoginPoll(login: "orfree", result: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 4))),
+            ])
+        )
+
+        XCTAssertEqual(metersSections(built.snapshot).map(\.id), ["orfree"])
+    }
+
+    func testARefusedLoginDoesNotCountForTheTitleRule() throws {
+        let built = build(
+            config: makeConfig(providers: [.openRouter]),
+            poll: Poll(openRouter: [
+                LoginPoll(login: "openrouter", result: nil),
+                LoginPoll(login: "orfree", result: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 4))),
+            ])
+        )
+
+        XCTAssertEqual(metersSections(built.snapshot).map(\.title), ["OpenRouter"])
+    }
+
+    func testTheLabelReadsTheFirstShowingOpenRouterLoginInCardOrder() {
+        let built = build(
+            config: makeConfig(providers: [.openRouter], menuBar: .openRouter),
+            poll: Poll(openRouter: [
+                LoginPoll(login: "openrouter", result: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 10))),
+                LoginPoll(login: "orfree", result: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 4))),
+            ])
+        )
+
+        XCTAssertEqual(built.snapshot.label.text, "50%")
+    }
+
+    func testTheLabelSkipsARefusedOpenRouterLogin() {
+        let built = build(
+            config: makeConfig(providers: [.openRouter], menuBar: .openRouter),
+            poll: Poll(openRouter: [
+                LoginPoll(login: "openrouter", result: nil),
+                LoginPoll(login: "orfree", result: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 4))),
+            ])
+        )
+
+        XCTAssertEqual(built.snapshot.label.text, "20%")
+    }
+
     func testLinksSectionComesLast() throws {
         let config = makeConfig(
             providers: [.claude],
@@ -391,7 +470,7 @@ final class SnapshotBuilderTests: XCTestCase {
         )
         let poll = Poll(
             claude: .success(claudeUsage(fiveHour: 0.12)),
-            openCodeGo: nil, openRouter: nil, codexSeats: []
+            openCodeGo: nil, codexSeats: []
         )
         let built = build(config: config, poll: poll)
 
@@ -406,6 +485,111 @@ final class SnapshotBuilderTests: XCTestCase {
         )
     }
 
+    // MARK: - Token Harbor
+
+    func testATokenHarborLoginIsAMetersSectionNamedForItsPiLogin() throws {
+        let built = build(
+            config: makeConfig(providers: [.tokenHarbor]),
+            poll: Poll(tokenHarbor: [LoginPoll(login: "tokenharbor", result: .success(tokenHarborUsage()))])
+        )
+
+        let section = try XCTUnwrap(metersSections(built.snapshot).first)
+        XCTAssertEqual(section.id, "tokenharbor")
+        XCTAssertEqual(section.title, "Token Harbor")
+        XCTAssertEqual(section.subtitle, "Agent Pass")
+    }
+
+    func testATokenHarborLoginNamesItsPiLoginAsPiProviders() throws {
+        let built = build(
+            config: makeConfig(providers: [.tokenHarbor]),
+            poll: Poll(tokenHarbor: [LoginPoll(login: "tokenharbor", result: .success(tokenHarborUsage()))])
+        )
+
+        let sections = try encodedSections(built)
+        XCTAssertEqual(sections["tokenharbor"]?["piProviders"] as? [String], ["tokenharbor"])
+    }
+
+    func testATokenHarborLoginHasOneWeeklyItemResettingAtItsResetTime() throws {
+        let built = build(
+            config: makeConfig(providers: [.tokenHarbor]),
+            poll: Poll(tokenHarbor: [LoginPoll(login: "tokenharbor", result: .success(tokenHarborUsage()))])
+        )
+
+        let item = try XCTUnwrap(try XCTUnwrap(metersSections(built.snapshot).first).items.first)
+        XCTAssertEqual(item.id, "weekly")
+        XCTAssertEqual(item.resetsAt, now.addingTimeInterval(6 * 86400))
+    }
+
+    func testARefusedTokenHarborKeyShowsNoSection() {
+        // A refused key arrives as a nil result: `Poller.capture` hides
+        // HTTP 401 and 403 for every provider.
+        let built = build(
+            config: makeConfig(providers: [.tokenHarbor]),
+            poll: Poll(tokenHarbor: [LoginPoll(login: "tokenharbor", result: nil)])
+        )
+
+        XCTAssertTrue(built.snapshot.sections.isEmpty)
+    }
+
+    func testNoTokenHarborLoginShowsNoSection() {
+        let built = build(config: makeConfig(providers: [.tokenHarbor]), poll: Poll())
+
+        XCTAssertTrue(built.snapshot.sections.isEmpty)
+    }
+
+    func testTwoTokenHarborLoginsAreTwoSectionsNamedForTheirPiLogins() throws {
+        let built = build(
+            config: makeConfig(providers: [.tokenHarbor]),
+            poll: twoTokenHarborLogins
+        )
+
+        XCTAssertEqual(metersSections(built.snapshot).map(\.id), ["harbor-two", "tokenharbor"])
+    }
+
+    func testTwoTokenHarborLoginsAreTitledWithTheirPiLogins() throws {
+        let built = build(
+            config: makeConfig(providers: [.tokenHarbor]),
+            poll: twoTokenHarborLogins
+        )
+
+        XCTAssertEqual(
+            metersSections(built.snapshot).map(\.title),
+            ["Token Harbor (harbor-two)", "Token Harbor (tokenharbor)"]
+        )
+    }
+
+    func testTwoTokenHarborLoginsNameTheirPiLoginsAsPiProviders() throws {
+        let built = build(
+            config: makeConfig(providers: [.tokenHarbor]),
+            poll: twoTokenHarborLogins
+        )
+
+        let sections = try encodedSections(built)
+        XCTAssertEqual(sections["harbor-two"]?["piProviders"] as? [String], ["harbor-two"])
+        XCTAssertEqual(sections["tokenharbor"]?["piProviders"] as? [String], ["tokenharbor"])
+    }
+
+    func testTwoTokenHarborLoginsEachHaveOneWeeklyItem() throws {
+        let built = build(
+            config: makeConfig(providers: [.tokenHarbor]),
+            poll: twoTokenHarborLogins
+        )
+
+        XCTAssertEqual(metersSections(built.snapshot).map { $0.items.map(\.id) }, [["weekly"], ["weekly"]])
+    }
+
+    func testARefusedTokenHarborLoginDoesNotCountForTheTitleRule() throws {
+        let built = build(
+            config: makeConfig(providers: [.tokenHarbor]),
+            poll: Poll(tokenHarbor: [
+                LoginPoll(login: "harbor-two", result: nil),
+                LoginPoll(login: "tokenharbor", result: .success(tokenHarborUsage())),
+            ])
+        )
+
+        XCTAssertEqual(metersSections(built.snapshot).map(\.title), ["Token Harbor"])
+    }
+
     // MARK: - Encoding contract
 
     func testEncodedSnapshotDecodesWithBarKitTypesAndContainsNoTestCredential() throws {
@@ -418,7 +602,7 @@ final class SnapshotBuilderTests: XCTestCase {
         let seat = try XCTUnwrap(Codex.seats(fromPiAuth: auth).first)
         let poll = Poll(
             claude: .success(claudeUsage(fiveHour: 0.12, weekly: 0.40)),
-            openCodeGo: nil, openRouter: nil,
+            openCodeGo: nil,
             codexSeats: [SeatPoll(email: seat.email, login: seat.login, result: .success(codexUsage(email: seat.email)))]
         )
         let built = build(config: makeConfig(providers: [.claude, .codex]), poll: poll)
@@ -447,7 +631,7 @@ final class SnapshotBuilderTests: XCTestCase {
         )
         let built = build(
             config: makeConfig(providers: [.claude]),
-            poll: Poll(claude: .success(claude), openCodeGo: nil, openRouter: nil, codexSeats: [])
+            poll: Poll(claude: .success(claude), openCodeGo: nil, codexSeats: [])
         )
         return try XCTUnwrap(metersSections(built.snapshot).first).items
     }
@@ -461,7 +645,7 @@ final class SnapshotBuilderTests: XCTestCase {
             ResetCredit(title: "Full reset (Weekly + 5 hr)", expiresAt: now.addingTimeInterval(10 * 86400)),
         ]
         let poll = Poll(
-            claude: nil, openCodeGo: nil, openRouter: nil,
+            claude: nil, openCodeGo: nil,
             codexSeats: [SeatPoll(email: "a-seat@example.com", login: "codex-a", result: .success(codex))]
         )
         return build(config: makeConfig(providers: [.codex]), poll: poll)
@@ -481,18 +665,19 @@ final class SnapshotBuilderTests: XCTestCase {
     }
 
     private func makeConfig(
-        providers: [Config.Provider], refreshSeconds: Int = 60,
+        providers: [Config.Provider], hidden: [Config.Provider] = [],
+        refreshSeconds: Int = 60,
         menuBar: Config.Provider = .claude, links: [Config.Link] = []
     ) -> Config {
         Config(
-            providers: providers, menuBar: menuBar,
+            providers: providers, hidden: hidden, menuBar: menuBar,
             piAuthFile: URL(fileURLWithPath: "/nonexistent/auth.json"),
             refreshSeconds: refreshSeconds, links: links
         )
     }
 
     private func emptyPoll() -> Poll {
-        Poll(claude: nil, openCodeGo: nil, openRouter: nil, codexSeats: [])
+        Poll(claude: nil, openCodeGo: nil, codexSeats: [])
     }
 
     private func claudeUsage(fiveHour: Double? = nil, weekly: Double? = nil) -> SubscriptionUsage {
@@ -504,6 +689,34 @@ final class SnapshotBuilderTests: XCTestCase {
             windows.append(UsageWindow(id: "seven_day", label: "Weekly", usedFraction: weekly, resetsAt: nil))
         }
         return SubscriptionUsage(name: "Claude", plan: "Max", windows: windows)
+    }
+
+    private func tokenHarborUsage() -> SubscriptionUsage {
+        SubscriptionUsage(
+            name: "Token Harbor", plan: "Agent Pass",
+            windows: [
+                UsageWindow(
+                    id: "weekly", label: "Weekly", usedFraction: 0.16,
+                    resetsAt: now.addingTimeInterval(6 * 86400)),
+            ]
+        )
+    }
+
+    /// Two OpenRouter logins with credits, in card order: the established
+    /// `openrouter` login and a second `orfree` one.
+    private var twoOpenRouterLogins: Poll {
+        Poll(openRouter: [
+            LoginPoll(login: "openrouter", result: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 3.37))),
+            LoginPoll(login: "orfree", result: .success(OpenRouter.Credits(totalCredits: 10, totalUsage: 1))),
+        ])
+    }
+
+    /// Two Token Harbor logins with the Pass's answer, in pi-name order.
+    private var twoTokenHarborLogins: Poll {
+        Poll(tokenHarbor: [
+            LoginPoll(login: "harbor-two", result: .success(tokenHarborUsage())),
+            LoginPoll(login: "tokenharbor", result: .success(tokenHarborUsage())),
+        ])
     }
 
     private func codexUsage(email: String) -> SubscriptionUsage {

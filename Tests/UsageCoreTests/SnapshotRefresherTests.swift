@@ -80,7 +80,7 @@ final class SnapshotRefresherTests: XCTestCase {
         let stub = PollStub(polls: [
             poll(claudeFraction: 0.12, weeklyFraction: 0.40),
             Poll(claude: .failure(UsageError.http(500, "Claude usage")),
-                 openCodeGo: nil, openRouter: nil, codexSeats: []),
+                 openCodeGo: nil, codexSeats: []),
         ])
         let refresher = makeRefresher(stub: stub)
 
@@ -233,7 +233,7 @@ final class SnapshotRefresherTests: XCTestCase {
                 UsageWindow(id: "five_hour", label: "5 Hour", usedFraction: claudeFraction, resetsAt: nil),
                 UsageWindow(id: "seven_day", label: "Weekly", usedFraction: weeklyFraction, resetsAt: nil),
             ])),
-            openCodeGo: nil, openRouter: nil, codexSeats: []
+            openCodeGo: nil, codexSeats: []
         )
     }
 }

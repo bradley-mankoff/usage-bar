@@ -8,5 +8,13 @@
   "openrouter": {
     "type": "api_key",
     "key": "sk-or-fixture"
+  },
+  "orfree": {
+    "type": "api_key",
+    "key": "sk-or-orfree-fixture"
+  },
+  "xai": {
+    "type": "api_key",
+    "key": "xai-fixture-key"
   }
 }

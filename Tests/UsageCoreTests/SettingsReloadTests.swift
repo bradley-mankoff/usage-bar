@@ -26,7 +26,7 @@ final class SettingsReloadTests: XCTestCase {
             snapshotFile: SnapshotFile(homeDirectory: home),
             poll: { config in
                 polledConfigs.mutate { $0.append(config) }
-                return Poll(claude: nil, openCodeGo: nil, openRouter: nil, codexSeats: [])
+                return Poll(claude: nil, openCodeGo: nil, codexSeats: [])
             }
         )
         let start = Date(timeIntervalSince1970: 1_700_000_000)
@@ -124,7 +124,7 @@ final class SettingsReloadTests: XCTestCase {
     }
 
     /// Writes one settings file naming `authPath` as the sign-in file, with
-    /// the providers shown, the Label's provider and the refresh interval
+    /// the provider order, the Label's provider and the refresh interval
     /// the test is about.
     private func writeSettings(
         to configFile: URL, authPath: String,
@@ -140,7 +140,7 @@ final class SettingsReloadTests: XCTestCase {
             claude: .success(SubscriptionUsage(name: "Claude", plan: "Max", windows: [
                 UsageWindow(id: "five_hour", label: "5 Hour", usedFraction: claudeFraction, resetsAt: nil),
             ])),
-            openCodeGo: nil, openRouter: nil, codexSeats: []
+            openCodeGo: nil, codexSeats: []
         )
     }
 

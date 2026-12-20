@@ -3,11 +3,11 @@ import XCTest
 
 /// A poll reads credentials only for the providers it was told to poll.
 final class PollerTests: XCTestCase {
-    func testAConfigThatListsOnlyOpenRouterNeverReadsTheClaudeKeychain() async throws {
+    func testAProviderNamedInHiddenIsNeverPolledEvenWhenProvidersNamesIt() async throws {
         let missingAuth = FileManager.default.temporaryDirectory
             .appendingPathComponent("usage-bar-auth-\(UUID().uuidString).json")
         let config = try loadConfig(
-            #"{"providers": ["openrouter"], "piAuthFile": "\#(missingAuth.path)"}"#
+            #"{"providers": ["claude", "openrouter"], "hidden": ["claude"], "piAuthFile": "\#(missingAuth.path)"}"#
         )
         let credentials = Credentials.live(
             config: config,
@@ -15,13 +15,12 @@ final class PollerTests: XCTestCase {
                 XCTFail("read the Keychain item \(service)")
                 return nil
             },
-            env: { _ in nil }
+            env: { _ in nil },
+            agyExecutableCandidates: []
         )
 
         let poll = await Poller.poll(config: config, credentials: credentials)
 
         XCTAssertNil(poll.claude)
-        XCTAssertNil(poll.openCodeGo)
-        XCTAssertTrue(poll.codexSeats.isEmpty)
     }
 }

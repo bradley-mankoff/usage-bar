@@ -1,6 +1,7 @@
 import XCTest
 import Foundation
 import BarSnapshot
+import UsageCore
 
 /// The built `usage-bar-snapshot` program, run as the status page runs it:
 /// one fresh poll, one Snapshot on standard output, nothing secret.
@@ -18,12 +19,18 @@ final class SnapshotProgramTests: XCTestCase {
             .deletingLastPathComponent() // repo root
     }
 
-    func testBuiltProgramWithNoProvidersPrintsAValidSnapshotWithNoAccountSections() throws {
+    func testBuiltProgramWithEveryProviderHiddenPrintsAValidSnapshotWithNoAccountSections() throws {
         let folder = try temporaryFolder()
         let authFile = folder.appendingPathComponent("auth.json")
         try Data("{}".utf8).write(to: authFile)
         let configFile = folder.appendingPathComponent("config.json")
-        try Data(#"{"providers": [], "piAuthFile": "\#(authFile.path)"}"#.utf8)
+        // Every provider hidden, so the program reads no credential and runs
+        // no provider program on this Mac; an empty providers list would show
+        // them all.
+        let everyProvider = Config.Provider.allCases
+            .map { "\"\($0.rawValue)\"" }
+            .joined(separator: ", ")
+        try Data(#"{"providers": [], "hidden": [\#(everyProvider)], "piAuthFile": "\#(authFile.path)"}"#.utf8)
             .write(to: configFile)
 
         let output = try run(

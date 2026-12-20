@@ -13,6 +13,7 @@ public struct Config: Equatable, Sendable {
         case gemini
         case codex
         case openRouter = "openrouter"
+        case tokenHarbor = "tokenharbor"
 
         /// Everything the Snapshot builder draws a provider by, from the
         /// one lookup below: its card title, the windows its label reads,
@@ -32,7 +33,8 @@ public struct Config: Equatable, Sendable {
             /// each kind carries: a subscription is one account with a
             /// fixed section id and pi logins; Codex is one account per
             /// seat, its section id and pi login made from the seat's
-            /// login; OpenRouter is one credit-balance account.
+            /// login; OpenRouter and Token Harbor are one account per login,
+            /// its section id and pi login the login's own name.
             enum Accounts {
                 case subscription(
                     sectionID: String, piProviders: [String],
@@ -40,9 +42,10 @@ public struct Config: Equatable, Sendable {
                 )
                 case codexSeats(sectionID: @Sendable (String) -> String)
                 case credits(
-                    sectionID: String, piProviders: [String], subtitle: String,
-                    result: @Sendable (Poll) -> Result<OpenRouter.Credits, Error>?
+                    subtitle: String,
+                    result: @Sendable (Poll) -> [LoginPoll<OpenRouter.Credits>]
                 )
+                case tokenHarborLogins(result: @Sendable (Poll) -> [LoginPoll<SubscriptionUsage>])
             }
         }
 
@@ -94,11 +97,16 @@ public struct Config: Equatable, Sendable {
                     menuBarWindowIDs: [OpenRouter.balanceWindowID],
                     windowID: { $0.id },
                     accounts: .credits(
-                        sectionID: "openrouter",
-                        piProviders: ["openrouter"],
                         subtitle: "credits",
                         result: { $0.openRouter }
                     )
+                )
+            case .tokenHarbor:
+                return Facts(
+                    title: "Token Harbor",
+                    menuBarWindowIDs: TokenHarbor.menuBarWindowIDs,
+                    windowID: { $0.id },
+                    accounts: .tokenHarborLogins(result: { $0.tokenHarbor })
                 )
             }
         }
@@ -135,8 +143,9 @@ public struct Config: Equatable, Sendable {
         }
     }
 
-    /// Every provider, in the order the bar has always shown them. The
-    /// config's `providers` replaces this list and its order.
+    /// Every provider, in the order the bar has always shown them. A
+    /// config's `providers` names its order first; a provider it leaves out
+    /// follows in this order.
     public static let defaultProviders: [Provider] = Provider.allCases
 
     /// The fewest seconds between asking the providers: the Snapshot file
@@ -165,6 +174,7 @@ public struct Config: Equatable, Sendable {
     public static var `default`: Config {
         Config(
             providers: defaultProviders,
+            hidden: [],
             menuBar: .claude,
             piAuthFile: FileManager.default.homeDirectoryForCurrentUser
                 .appendingPathComponent(".pi/agent/auth.json"),
@@ -173,9 +183,25 @@ public struct Config: Equatable, Sendable {
         )
     }
 
-    /// Providers to poll, in the order their cards appear. Only these are
-    /// polled and only their credentials are read.
+    /// The order named for the providers' cards. A provider it does not
+    /// name still shows, after the named ones, in the default order.
     public var providers: [Provider]
+    /// Providers never polled or shown, even when `providers` names them;
+    /// their credentials are never read. Wins over `providers`.
+    public var hidden: [Provider]
+
+    /// The providers the bar polls and draws, in card order: `providers`
+    /// first, in its order and without repeats, then every other supported
+    /// provider in the default order, leaving out `hidden`.
+    public var shownProviders: [Provider] {
+        var shown: [Provider] = []
+        for provider in providers + Self.defaultProviders
+        where !hidden.contains(provider) && !shown.contains(provider) {
+            shown.append(provider)
+        }
+        return shown
+    }
+
     /// The provider whose first two windows make up the menu bar text.
     public var menuBar: Provider
     /// pi's auth.json: the OAuth tokens and API keys for pi's providers.
@@ -190,10 +216,11 @@ public struct Config: Equatable, Sendable {
     public var links: [Link]
 
     public init(
-        providers: [Provider], menuBar: Provider, piAuthFile: URL,
+        providers: [Provider], hidden: [Provider] = [], menuBar: Provider, piAuthFile: URL,
         refreshSeconds: Int, links: [Link]
     ) {
         self.providers = providers
+        self.hidden = hidden
         self.menuBar = menuBar
         self.piAuthFile = piAuthFile
         self.refreshSeconds = Self.clampedRefreshSeconds(refreshSeconds)
@@ -202,7 +229,7 @@ public struct Config: Equatable, Sendable {
 
     /// Reads the config file at `url`, falling back to `default` key by key.
     /// Unknown provider names are dropped; an empty `providers` list means no
-    /// provider cards, which is different from leaving the key out.
+    /// particular order, not no provider cards.
     public static func load(from url: URL = defaultPath) -> Config {
         guard let data = try? Data(contentsOf: url),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -211,6 +238,9 @@ public struct Config: Equatable, Sendable {
         var config = Config.default
         if let names = root["providers"] as? [String] {
             config.providers = names.compactMap(Provider.init(rawValue:))
+        }
+        if let names = root["hidden"] as? [String] {
+            config.hidden = names.compactMap(Provider.init(rawValue:))
         }
         if let name = root["menuBar"] as? String, let provider = Provider(rawValue: name) {
             config.menuBar = provider
