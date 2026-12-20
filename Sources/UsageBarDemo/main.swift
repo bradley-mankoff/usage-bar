@@ -115,15 +115,19 @@ func demoPopup(model: BarSnapshotModel) -> some View {
 }
 
 /// One moment of the played sequence: apply it, then hold for `hold` seconds.
+/// `apply` is main-actor isolated because bar-kit 0.2.0 made
+/// `BarSnapshotModel` main-actor isolated, so a step that hands a
+/// Snapshot to the model must run on the main actor.
 struct DemoStep {
     let hold: TimeInterval
-    let apply: () -> Void
+    let apply: @MainActor () -> Void
 }
 
 /// The played sequence: the whole Popup — every account card with its
 /// countdowns, the banked resets, the OpenRouter balance and the link
 /// card — then the same refresh the Refresh button makes, two minutes
 /// on, so the Updated time and countdowns move.
+@MainActor
 func makeDemoSteps(model: BarSnapshotModel) -> [DemoStep] {
     let later = Date().addingTimeInterval(120)
     return [
