@@ -7,7 +7,7 @@ final class ConfigTests: XCTestCase {
     func testWithNoConfigFileEveryProviderIsPolledInItsUsualOrder() {
         let config = Config.load(from: missingConfigFile())
 
-        XCTAssertEqual(config.providers, [.claude, .openCodeGo, .gemini, .codex, .openRouter])
+        XCTAssertEqual(config.providers, [.claude, .openCodeGo, .gemini, .codex, .openRouter, .tokenHarbor])
     }
 
     func testWithNoConfigFileTheBarLabelsItselfWithClaude() {
@@ -45,6 +45,13 @@ final class ConfigTests: XCTestCase {
         let config = try loadConfig(#"{"providers": ["openrouter", "claude"]}"#)
 
         XCTAssertEqual(config.providers, [.openRouter, .claude])
+    }
+
+    func testTokenHarborCanBeTheProvidersShownAndTheLabel() throws {
+        let config = try loadConfig(#"{"providers": ["tokenharbor"], "menuBar": "tokenharbor"}"#)
+
+        XCTAssertEqual(config.providers, [.tokenHarbor])
+        XCTAssertEqual(config.menuBar, .tokenHarbor)
     }
 
     func testTheConfigChoosesTheMenuBarProvider() throws {

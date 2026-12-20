@@ -3,11 +3,15 @@
 usage-bar is a macOS menu bar item that shows how much of each AI subscription or credit
 balance is used. With no configuration its label is Claude's five-hour then weekly percent, and
 its menu holds one card per provider that has a credential on this Mac: Claude, OpenCode Go,
-Gemini, every ChatGPT (Codex) seat and OpenRouter. It reads every credential from where pi
-(by default `~/.pi/agent/auth.json`) and Claude Code (the login Keychain item
+Gemini, every ChatGPT (Codex) seat, OpenRouter and Token Harbor. It reads every credential from
+where pi (by default `~/.pi/agent/auth.json`) and Claude Code (the login Keychain item
 `Claude Code-credentials`) already keep it, never refreshes or writes one, and polls them once
-a minute. Gemini is the exception: the Gemini provider reads no credential at all, and instead
-runs Google's own `agy usage --json` program, which uses agy's own sign-in exactly as it does
+a minute. Token Harbor's key comes from pi's model list, `models.json` beside that auth file,
+read the way pi reads it: a value starting with `!` is a command whose output is the key, a
+value naming a set environment variable is that variable, and anything else is the key
+itself; an `api_key` entry of the same name in pi's auth file wins. Gemini is the exception:
+the Gemini provider reads no credential at all, and instead runs Google's own
+`agy usage --json` program, which uses agy's own sign-in exactly as it does
 when a person runs it by hand; usage-bar never reads the Keychain item or any file agy keeps,
 and never calls a Google address itself. The Gemini provider needs agy signed in on this Mac:
 without agy, or signed out of it (or signed in with an API key), there is no Gemini card. After
@@ -68,9 +72,9 @@ nothing is changed. The pi auth file path is never offered and is kept as it is.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `providers` | `["claude", "opencode-go", "gemini", "codex", "openrouter"]` | The providers to poll, in the order their cards appear in the menu. Only these providers are polled and only their credentials are read (Gemini reads no credential: it runs agy, which must be signed in). Codex draws one card per seat. An empty list shows no provider cards. |
-| `menuBar` | `"claude"` | Which provider's windows the menu bar label shows, using that provider's first two windows: Claude's five-hour then weekly, OpenCode Go's rolling then weekly, Gemini's five-hour then weekly, the first Codex seat's five-hour then weekly, or OpenRouter's share of its credits used. If that provider is not in `providers`, the label shows `?`. |
-| `piAuthFile` | `"~/.pi/agent/auth.json"` | pi's auth file: the OAuth logins and API keys the bar reads for Claude, Codex, OpenCode Go and OpenRouter. The Claude Code Keychain item is still read when `claude` is polled. |
+| `providers` | `["claude", "opencode-go", "gemini", "codex", "openrouter", "tokenharbor"]` | The providers to poll, in the order their cards appear in the menu. Only these providers are polled and only their credentials are read (Gemini reads no credential: it runs agy, which must be signed in). Codex draws one card per seat. An empty list shows no provider cards. |
+| `menuBar` | `"claude"` | Which provider's windows the menu bar label shows, using that provider's first two windows: Claude's five-hour then weekly, OpenCode Go's rolling then weekly, Gemini's five-hour then weekly, the first Codex seat's five-hour then weekly, OpenRouter's share of its credits used, or Token Harbor's weekly use. If that provider is not in `providers`, the label shows `?`. |
+| `piAuthFile` | `"~/.pi/agent/auth.json"` | pi's auth file: the OAuth logins and API keys the bar reads for Claude, Codex, OpenCode Go and OpenRouter. Token Harbor's login is found in the model list (`models.json`) beside it. The Claude Code Keychain item is still read when `claude` is polled. |
 | `refreshSeconds` | `60` | How often the configured providers are polled, in seconds, from 60 to 3600. A value outside that range is read as the nearer limit. The menu's Refresh button polls at once when tapped, whatever this says. |
 | `links` | `[]` | Extra link cards after the provider cards. Each entry has a `title` and a `url`, and the menu shows it as a link that opens the URL in the default browser. |
 
@@ -78,7 +82,7 @@ A config that pins every key and adds a link card:
 
 ```json
 {
-  "providers": ["claude", "opencode-go", "gemini", "codex", "openrouter"],
+  "providers": ["claude", "opencode-go", "gemini", "codex", "openrouter", "tokenharbor"],
   "menuBar": "claude",
   "piAuthFile": "~/.pi/agent/auth.json",
   "refreshSeconds": 60,
@@ -114,7 +118,7 @@ video is made from those frames.
 
 The usage endpoints the bar calls are the ones the providers' own apps use, not documented
 public APIs, so a provider can change them at any time. usage-bar is not affiliated with
-Anthropic, OpenAI, OpenCode, OpenRouter or Google.
+Anthropic, OpenAI, OpenCode, OpenRouter, Token Harbor or Google.
 
 ## License
 

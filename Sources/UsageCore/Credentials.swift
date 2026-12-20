@@ -1,8 +1,9 @@
 import Foundation
 
-/// Where the bar reads credentials: a pi auth.json, the login Keychain and the
-/// process environment. It reads only; keys and tokens are never logged,
-/// refreshed or written anywhere by the bar.
+/// Where the bar reads credentials: a pi auth.json, the login Keychain, the
+/// process environment and the shell command a key entry may name. It reads
+/// only; keys and tokens are never logged, refreshed or written anywhere by
+/// the bar.
 ///
 /// The Keychain goes through `/usr/bin/security` rather than
 /// `SecItemCopyMatching`: the Keychain allows the system `security` tool
@@ -11,6 +12,9 @@ import Foundation
 struct Credentials: @unchecked Sendable {
     /// Every entry in the configured pi auth.json, keyed by provider name.
     let piAuth: [String: [String: Any]]
+    /// The configured pi auth file, so a provider can read what pi keeps
+    /// beside it (Token Harbor's model list, `models.json`).
+    let piAuthFile: URL
     /// Where the Gemini provider may find Google's `agy` program, in
     /// search order; never the shell's PATH, which the login job does not
     /// have. A test puts its stand-in agy here.
@@ -19,25 +23,31 @@ struct Credentials: @unchecked Sendable {
     let agyUsageTimeout: TimeInterval
     private let readKeychain: (String) -> String?
     private let readEnv: (String) -> String?
+    private let readShell: (String) -> String?
 
     init(
         piAuth: [String: [String: Any]],
+        piAuthFile: URL,
         keychain: @escaping (String) -> String?,
         env: @escaping (String) -> String?,
+        shell: @escaping (String) -> String?,
         agyExecutableCandidates: [URL],
         agyUsageTimeout: TimeInterval
     ) {
         self.piAuth = piAuth
+        self.piAuthFile = piAuthFile
         self.readKeychain = keychain
         self.readEnv = env
+        self.readShell = shell
         self.agyExecutableCandidates = agyExecutableCandidates
         self.agyUsageTimeout = agyUsageTimeout
     }
 
     /// This Mac's credentials, from the config's pi auth file, the login
-    /// Keychain and the environment. A test stands in for the Keychain and the
-    /// environment so it can see which reads happen, and puts its stand-in
-    /// agy among `agyExecutableCandidates` with a short `agyUsageTimeout`.
+    /// Keychain, the environment and the shell a key command runs in. A test
+    /// stands in for the Keychain, the environment and the shell so it can see
+    /// which reads happen, and puts its stand-in agy among
+    /// `agyExecutableCandidates` with a short `agyUsageTimeout`.
     /// Gemini.swift defines the defaults for those two settings. This
     /// method is the only place that names them as defaults: `init`
     /// requires every setting, so the defaults cannot be written twice.
@@ -45,11 +55,13 @@ struct Credentials: @unchecked Sendable {
         config: Config,
         keychain: @escaping (String) -> String? = Credentials.keychain,
         env: @escaping (String) -> String? = { ProcessInfo.processInfo.environment[$0] },
+        shell: @escaping (String) -> String? = Credentials.shell,
         agyExecutableCandidates: [URL] = Gemini.liveAgyCandidates,
         agyUsageTimeout: TimeInterval = Gemini.usageTimeout
     ) -> Credentials {
         Credentials(
-            piAuth: piAuth(at: config.piAuthFile), keychain: keychain, env: env,
+            piAuth: piAuth(at: config.piAuthFile), piAuthFile: config.piAuthFile,
+            keychain: keychain, env: env, shell: shell,
             agyExecutableCandidates: agyExecutableCandidates,
             agyUsageTimeout: agyUsageTimeout
         )
@@ -69,6 +81,24 @@ struct Credentials: @unchecked Sendable {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/security")
         proc.arguments = ["find-generic-password", "-s", service, "-w"]
+        return run(proc)
+    }
+
+    /// One key command's trimmed standard output, or nil when it fails.
+    /// The command is the text after a leading `!` in a model-list key
+    /// entry, run by the shell exactly as pi runs it.
+    static func shell(_ command: String) -> String? {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/sh")
+        proc.arguments = ["-c", command]
+        proc.standardInput = FileHandle.nullDevice
+        return run(proc)
+    }
+
+    /// Runs `proc` and returns its trimmed standard output, or nil when it
+    /// cannot start or exits nonzero. Standard error is discarded, so a
+    /// command's own complaint never reaches the log.
+    private static func run(_ proc: Process) -> String? {
         let out = Pipe()
         proc.standardOutput = out
         proc.standardError = FileHandle.nullDevice
@@ -76,11 +106,14 @@ struct Credentials: @unchecked Sendable {
         let data = out.fileHandleForReading.readDataToEndOfFile()
         proc.waitUntilExit()
         guard proc.terminationStatus == 0 else { return nil }
-        let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = String(decoding: data, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         return text.isEmpty ? nil : text
     }
 
     func keychain(service: String) -> String? { readKeychain(service) }
+
+    func shell(_ command: String) -> String? { readShell(command) }
 
     func env(_ name: String) -> String? {
         guard let value = readEnv(name), !value.isEmpty else { return nil }

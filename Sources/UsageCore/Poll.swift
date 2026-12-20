@@ -15,6 +15,19 @@ public struct SeatPoll: Sendable {
     }
 }
 
+/// One Token Harbor login's result in a poll, labeled by its pi name.
+public struct TokenHarborPoll: Sendable {
+    /// The pi provider name the login was found under, which names its
+    /// Snapshot section and its `piProviders` entry.
+    public var login: String
+    public var result: Result<SubscriptionUsage, Error>?
+
+    public init(login: String, result: Result<SubscriptionUsage, Error>? = nil) {
+        self.login = login
+        self.result = result
+    }
+}
+
 /// The results of one poll: one entry per card the bar can draw. A provider the
 /// config does not list, or whose credential is missing or rejected, is nil.
 public struct Poll: Sendable {
@@ -22,6 +35,9 @@ public struct Poll: Sendable {
     public var openCodeGo: Result<SubscriptionUsage, Error>?
     public var gemini: Result<SubscriptionUsage, Error>?
     public var openRouter: Result<OpenRouter.Credits, Error>?
+    /// The first Token Harbor login found, with its result. One card per
+    /// login comes later in the Epic.
+    public var tokenHarbor: TokenHarborPoll?
     public var codexSeats: [SeatPoll]
 
     public init(
@@ -29,12 +45,14 @@ public struct Poll: Sendable {
         openCodeGo: Result<SubscriptionUsage, Error>? = nil,
         gemini: Result<SubscriptionUsage, Error>? = nil,
         openRouter: Result<OpenRouter.Credits, Error>? = nil,
+        tokenHarbor: TokenHarborPoll? = nil,
         codexSeats: [SeatPoll] = []
     ) {
         self.claude = claude
         self.openCodeGo = openCodeGo
         self.gemini = gemini
         self.openRouter = openRouter
+        self.tokenHarbor = tokenHarbor
         self.codexSeats = codexSeats
     }
 }
@@ -59,6 +77,7 @@ public enum Poller {
         async let credits = optionalResult(.openRouter, in: config) {
             try await OpenRouter.fetch(credentials: credentials)
         }
+        async let harbor = tokenHarborPoll(in: config, credentials: credentials)
 
         var seats: [SeatPoll] = []
         if config.providers.contains(.codex) {
@@ -82,7 +101,25 @@ public enum Poller {
             openCodeGo: await go,
             gemini: await gemini,
             openRouter: await credits,
+            tokenHarbor: await harbor,
             codexSeats: seats.sorted { $0.email < $1.email }
+        )
+    }
+
+    /// The first Token Harbor login's result, or nil when the provider is
+    /// not configured, no login is signed in, or its key is missing. A
+    /// refused key (401 or 403) is nil too, through `capture`.
+    private static func tokenHarborPoll(
+        in config: Config, credentials: Credentials
+    ) async -> TokenHarborPoll? {
+        guard config.providers.contains(.tokenHarbor),
+              let login = TokenHarbor.firstLogin(from: credentials)
+        else { return nil }
+        return TokenHarborPoll(
+            login: login.name,
+            result: await capture {
+                try await TokenHarbor.fetch(key: login.key)
+            }
         )
     }
 

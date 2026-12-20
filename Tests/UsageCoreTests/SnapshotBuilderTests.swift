@@ -406,6 +406,61 @@ final class SnapshotBuilderTests: XCTestCase {
         )
     }
 
+    // MARK: - Token Harbor
+
+    func testATokenHarborLoginIsAMetersSectionNamedForItsPiLogin() throws {
+        let built = build(
+            config: makeConfig(providers: [.tokenHarbor]),
+            poll: Poll(tokenHarbor: TokenHarborPoll(
+                login: "tokenharbor", result: .success(tokenHarborUsage())))
+        )
+
+        let section = try XCTUnwrap(metersSections(built.snapshot).first)
+        XCTAssertEqual(section.id, "tokenharbor")
+        XCTAssertEqual(section.title, "Token Harbor")
+        XCTAssertEqual(section.subtitle, "Agent Pass")
+    }
+
+    func testATokenHarborLoginNamesItsPiLoginAsPiProviders() throws {
+        let built = build(
+            config: makeConfig(providers: [.tokenHarbor]),
+            poll: Poll(tokenHarbor: TokenHarborPoll(
+                login: "tokenharbor", result: .success(tokenHarborUsage())))
+        )
+
+        let sections = try encodedSections(built)
+        XCTAssertEqual(sections["tokenharbor"]?["piProviders"] as? [String], ["tokenharbor"])
+    }
+
+    func testATokenHarborLoginHasOneWeeklyItemResettingAtItsResetTime() throws {
+        let built = build(
+            config: makeConfig(providers: [.tokenHarbor]),
+            poll: Poll(tokenHarbor: TokenHarborPoll(
+                login: "tokenharbor", result: .success(tokenHarborUsage())))
+        )
+
+        let item = try XCTUnwrap(try XCTUnwrap(metersSections(built.snapshot).first).items.first)
+        XCTAssertEqual(item.id, "weekly")
+        XCTAssertEqual(item.resetsAt, now.addingTimeInterval(6 * 86400))
+    }
+
+    func testARefusedTokenHarborKeyShowsNoSection() {
+        // A refused key arrives as a nil result: `Poller.capture` hides
+        // HTTP 401 and 403 for every provider.
+        let built = build(
+            config: makeConfig(providers: [.tokenHarbor]),
+            poll: Poll(tokenHarbor: TokenHarborPoll(login: "tokenharbor", result: nil))
+        )
+
+        XCTAssertTrue(built.snapshot.sections.isEmpty)
+    }
+
+    func testNoTokenHarborLoginShowsNoSection() {
+        let built = build(config: makeConfig(providers: [.tokenHarbor]), poll: Poll())
+
+        XCTAssertTrue(built.snapshot.sections.isEmpty)
+    }
+
     // MARK: - Encoding contract
 
     func testEncodedSnapshotDecodesWithBarKitTypesAndContainsNoTestCredential() throws {
@@ -504,6 +559,17 @@ final class SnapshotBuilderTests: XCTestCase {
             windows.append(UsageWindow(id: "seven_day", label: "Weekly", usedFraction: weekly, resetsAt: nil))
         }
         return SubscriptionUsage(name: "Claude", plan: "Max", windows: windows)
+    }
+
+    private func tokenHarborUsage() -> SubscriptionUsage {
+        SubscriptionUsage(
+            name: "Token Harbor", plan: "Agent Pass",
+            windows: [
+                UsageWindow(
+                    id: "weekly", label: "Weekly", usedFraction: 0.16,
+                    resetsAt: now.addingTimeInterval(6 * 86400)),
+            ]
+        )
     }
 
     private func codexUsage(email: String) -> SubscriptionUsage {

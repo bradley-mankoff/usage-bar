@@ -56,6 +56,15 @@ final class UsageTests: XCTestCase {
         XCTAssertEqual(text, "12% \u{00B7} 40%")
     }
 
+    func testMenuBarTextForTokenHarborIsItsWeeklyPercent() {
+        let text = MenuBarLabel.text(
+            provider: .tokenHarbor,
+            windows: [UsageWindow(id: "weekly", label: "Weekly", usedFraction: 0.16, resetsAt: nil)],
+            firstFetchDone: true
+        )
+        XCTAssertEqual(text, "16%")
+    }
+
     func testMenuBarTextKeepsOneDecimalBelowTenPercent() {
         let text = MenuBarLabel.text(
             provider: .claude, windows: claudeWindows(fiveHour: 0.045, weekly: 0.40),

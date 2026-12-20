@@ -13,6 +13,7 @@ public struct Config: Equatable, Sendable {
         case gemini
         case codex
         case openRouter = "openrouter"
+        case tokenHarbor = "tokenharbor"
 
         /// Everything the Snapshot builder draws a provider by, from the
         /// one lookup below: its card title, the windows its label reads,
@@ -32,7 +33,9 @@ public struct Config: Equatable, Sendable {
             /// each kind carries: a subscription is one account with a
             /// fixed section id and pi logins; Codex is one account per
             /// seat, its section id and pi login made from the seat's
-            /// login; OpenRouter is one credit-balance account.
+            /// login; OpenRouter is one credit-balance account; Token
+            /// Harbor is one login's account, its section id and pi login
+            /// the login's own name.
             enum Accounts {
                 case subscription(
                     sectionID: String, piProviders: [String],
@@ -43,6 +46,7 @@ public struct Config: Equatable, Sendable {
                     sectionID: String, piProviders: [String], subtitle: String,
                     result: @Sendable (Poll) -> Result<OpenRouter.Credits, Error>?
                 )
+                case tokenHarborLogin(result: @Sendable (Poll) -> TokenHarborPoll?)
             }
         }
 
@@ -99,6 +103,13 @@ public struct Config: Equatable, Sendable {
                         subtitle: "credits",
                         result: { $0.openRouter }
                     )
+                )
+            case .tokenHarbor:
+                return Facts(
+                    title: "Token Harbor",
+                    menuBarWindowIDs: TokenHarbor.menuBarWindowIDs,
+                    windowID: { $0.id },
+                    accounts: .tokenHarborLogin(result: { $0.tokenHarbor })
                 )
             }
         }

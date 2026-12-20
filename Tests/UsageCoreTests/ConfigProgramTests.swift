@@ -40,13 +40,13 @@ final class ConfigProgramTests: XCTestCase {
         XCTAssertEqual(providers.value, .choices(["codex", "claude"]),
                        "providers shown in the file's order")
         XCTAssertEqual(providers.choices?.map(\.id),
-                       ["claude", "opencode-go", "gemini", "codex", "openrouter"])
+                       ["claude", "opencode-go", "gemini", "codex", "openrouter", "tokenharbor"])
 
         let labelProvider = try XCTUnwrap(document.fields.first { $0.id == "labelProvider" })
         XCTAssertEqual(labelProvider.kind, .choice)
         XCTAssertEqual(labelProvider.value, .choice("codex"))
         XCTAssertEqual(labelProvider.choices?.map(\.id),
-                       ["claude", "opencode-go", "gemini", "codex", "openrouter"])
+                       ["claude", "opencode-go", "gemini", "codex", "openrouter", "tokenharbor"])
 
         let refresh = try XCTUnwrap(document.fields.first { $0.id == "refreshSeconds" })
         XCTAssertEqual(refresh.kind, .number)

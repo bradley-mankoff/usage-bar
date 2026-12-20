@@ -125,6 +125,15 @@ public enum SnapshotBuilder {
                     piProviders: piProviders
                 )
                 if isLabelProvider { labelWindows = credits?.window.map { [$0] } }
+            case .tokenHarborLogin(let result):
+                guard let login = result(poll) else { break }
+                let usage = builder.appendSubscription(
+                    account: .init(id: login.login, title: facts.title, fallbackSubtitle: nil),
+                    result: login.result,
+                    windowID: facts.windowID,
+                    piProviders: [login.login]
+                )
+                if isLabelProvider { labelWindows = usage?.windows }
             }
         }
 

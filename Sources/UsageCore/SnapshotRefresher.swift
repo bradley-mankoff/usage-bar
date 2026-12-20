@@ -206,6 +206,7 @@ public actor SnapshotRefresher {
             self.held.openCodeGo = fresh.openCodeGo
             self.held.gemini = fresh.gemini
             self.held.openRouter = fresh.openRouter
+            self.held.tokenHarbor = fresh.tokenHarbor
             self.held.codexSeats = fresh.codexSeats
             self.lastPolledAt = now
             self.lastCompletedAskGeneration = generationAtAsk
