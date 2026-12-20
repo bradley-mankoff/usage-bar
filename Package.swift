@@ -11,7 +11,7 @@ let package = Package(
         .library(name: "UsageCore", targets: ["UsageCore"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/bradley-mankoff/bar-kit.git", from: "0.1.2"),
+        .package(url: "https://github.com/bradley-mankoff/bar-kit.git", from: "0.4.0"),
     ],
     targets: [
         .target(
