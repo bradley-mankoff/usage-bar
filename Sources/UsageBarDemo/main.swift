@@ -26,7 +26,7 @@ import BarKitUI
 /// the Popup itself, so the window, the capture canvas below and the
 /// video frames cannot drift apart.
 let demoWindowWidth = Int(BarPopupView<EmptyView>.width) + 24
-let demoWindowHeight = 700
+let demoWindowHeight = 800
 
 /// Ends the demo with one plain message on stderr.
 func abortDemo(_ message: String) -> Never {
@@ -60,6 +60,12 @@ func demoPoll(now: Date) -> Poll {
             UsageWindow(id: "weekly", label: "Weekly", usedFraction: 0.47,
                         resetsAt: now.addingTimeInterval(5 * 86400)),
         ])),
+        museCode: .success(SubscriptionUsage(name: "Muse Code", plan: "Everyday Usage", windows: [
+            UsageWindow(id: "five_hour", label: "5 Hour", usedFraction: 0.10,
+                        resetsAt: now.addingTimeInterval(2 * 3600 + 8 * 60)),
+            UsageWindow(id: "weekly", label: "Weekly", usedFraction: 0.13,
+                        resetsAt: now.addingTimeInterval(6 * 86400 + 8 * 3600)),
+        ])),
         openRouter: [LoginPoll(login: "openrouter", result: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 3.37)))],
         codexSeats: [
             SeatPoll(email: "a-seat@example.com", login: "codex-a", result: .success(
@@ -87,7 +93,7 @@ let demoFixedPoll = demoPoll(now: Date())
 /// fixed poll, with the config's link card last.
 func demoSnapshot(now: Date) -> Snapshot {
     let config = Config(
-        providers: [.claude, .openCodeGo, .gemini, .codex, .openRouter], menuBar: .claude,
+        providers: [.claude, .openCodeGo, .gemini, .museCode, .codex, .openRouter], menuBar: .claude,
         piAuthFile: URL(fileURLWithPath: "/nonexistent/auth.json"),
         refreshSeconds: 60,
         links: [Config.Link(title: "OpenAI usage",

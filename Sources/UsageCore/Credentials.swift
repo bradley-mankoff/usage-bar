@@ -21,6 +21,12 @@ struct Credentials: @unchecked Sendable {
     let agyExecutableCandidates: [URL]
     /// How long one `agy usage --json` run may take.
     let agyUsageTimeout: TimeInterval
+    /// Where the Muse Code provider may find Meta's `muse` program, in
+    /// search order; never the shell's PATH. A test puts its stand-in
+    /// muse here.
+    let museExecutableCandidates: [URL]
+    /// How long one `muse usage --json` run may take.
+    let museUsageTimeout: TimeInterval
     private let readKeychain: (String) -> String?
     private let readEnv: (String) -> String?
     private let readShell: (String) -> String?
@@ -32,7 +38,9 @@ struct Credentials: @unchecked Sendable {
         env: @escaping (String) -> String?,
         shell: @escaping (String) -> String?,
         agyExecutableCandidates: [URL],
-        agyUsageTimeout: TimeInterval
+        agyUsageTimeout: TimeInterval,
+        museExecutableCandidates: [URL],
+        museUsageTimeout: TimeInterval
     ) {
         self.piAuth = piAuth
         self.piAuthFile = piAuthFile
@@ -41,14 +49,18 @@ struct Credentials: @unchecked Sendable {
         self.readShell = shell
         self.agyExecutableCandidates = agyExecutableCandidates
         self.agyUsageTimeout = agyUsageTimeout
+        self.museExecutableCandidates = museExecutableCandidates
+        self.museUsageTimeout = museUsageTimeout
     }
 
     /// This Mac's credentials, from the config's pi auth file, the login
     /// Keychain, the environment and the shell a key command runs in. A test
     /// stands in for the Keychain, the environment and the shell so it can see
     /// which reads happen, and puts its stand-in agy among
-    /// `agyExecutableCandidates` with a short `agyUsageTimeout`.
-    /// Gemini.swift defines the defaults for those two settings. This
+    /// `agyExecutableCandidates` with a short `agyUsageTimeout` and its
+    /// stand-in muse among `museExecutableCandidates` with a short
+    /// `museUsageTimeout`. Gemini.swift and MuseCode.swift define the
+    /// defaults for those settings. This
     /// method is the only place that names them as defaults: `init`
     /// requires every setting, so the defaults cannot be written twice.
     static func live(
@@ -57,13 +69,17 @@ struct Credentials: @unchecked Sendable {
         env: @escaping (String) -> String? = { ProcessInfo.processInfo.environment[$0] },
         shell: @escaping (String) -> String? = Credentials.shell,
         agyExecutableCandidates: [URL] = Gemini.liveAgyCandidates,
-        agyUsageTimeout: TimeInterval = Gemini.usageTimeout
+        agyUsageTimeout: TimeInterval = Gemini.usageTimeout,
+        museExecutableCandidates: [URL] = MuseCode.liveMuseCandidates,
+        museUsageTimeout: TimeInterval = MuseCode.usageTimeout
     ) -> Credentials {
         Credentials(
             piAuth: piAuth(at: config.piAuthFile), piAuthFile: config.piAuthFile,
             keychain: keychain, env: env, shell: shell,
             agyExecutableCandidates: agyExecutableCandidates,
-            agyUsageTimeout: agyUsageTimeout
+            agyUsageTimeout: agyUsageTimeout,
+            museExecutableCandidates: museExecutableCandidates,
+            museUsageTimeout: museUsageTimeout
         )
     }
 

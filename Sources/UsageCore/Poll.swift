@@ -50,6 +50,7 @@ public struct Poll: Sendable {
     public var claude: Result<SubscriptionUsage, Error>?
     public var openCodeGo: Result<SubscriptionUsage, Error>?
     public var gemini: Result<SubscriptionUsage, Error>?
+    public var museCode: Result<SubscriptionUsage, Error>?
     /// Every OpenRouter login found, in pi-name order, each with its own
     /// result; a refused key is nil for that login only.
     public var openRouter: [LoginPoll<OpenRouter.Credits>]
@@ -62,6 +63,7 @@ public struct Poll: Sendable {
         claude: Result<SubscriptionUsage, Error>? = nil,
         openCodeGo: Result<SubscriptionUsage, Error>? = nil,
         gemini: Result<SubscriptionUsage, Error>? = nil,
+        museCode: Result<SubscriptionUsage, Error>? = nil,
         openRouter: [LoginPoll<OpenRouter.Credits>] = [],
         tokenHarbor: [LoginPoll<SubscriptionUsage>] = [],
         codexSeats: [SeatPoll] = []
@@ -69,6 +71,7 @@ public struct Poll: Sendable {
         self.claude = claude
         self.openCodeGo = openCodeGo
         self.gemini = gemini
+        self.museCode = museCode
         self.openRouter = openRouter
         self.tokenHarbor = tokenHarbor
         self.codexSeats = codexSeats
@@ -91,6 +94,9 @@ public enum Poller {
         }
         async let gemini = optionalResult(.gemini, in: config) {
             try await Gemini.fetch(credentials: credentials)
+        }
+        async let museCode = optionalResult(.museCode, in: config) {
+            try await MuseCode.fetch(credentials: credentials)
         }
         async let credits = loginPoll(
             .openRouter, in: config,
@@ -122,6 +128,7 @@ public enum Poller {
             claude: await claude,
             openCodeGo: await go,
             gemini: await gemini,
+            museCode: await museCode,
             openRouter: await credits,
             tokenHarbor: await harbor,
             codexSeats: seats.sorted { $0.email < $1.email }

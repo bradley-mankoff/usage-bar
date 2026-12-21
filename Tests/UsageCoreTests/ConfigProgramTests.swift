@@ -41,21 +41,21 @@ final class ConfigProgramTests: XCTestCase {
         XCTAssertEqual(providers.value, .choices(["codex", "claude"]),
                        "the order named in the file")
         XCTAssertEqual(providers.choices?.map(\.id),
-                       ["claude", "opencode-go", "gemini", "codex", "openrouter", "tokenharbor"])
+                       ["claude", "opencode-go", "gemini", "muse", "codex", "openrouter", "tokenharbor"])
 
         let hidden = try XCTUnwrap(document.fields.first { $0.id == "hidden" })
         XCTAssertEqual(hidden.name, "Hidden providers")
         XCTAssertEqual(hidden.kind, .choices)
         XCTAssertEqual(hidden.value, .choices(["gemini"]))
         XCTAssertEqual(hidden.choices?.map(\.id),
-                       ["claude", "opencode-go", "gemini", "codex", "openrouter", "tokenharbor"],
+                       ["claude", "opencode-go", "gemini", "muse", "codex", "openrouter", "tokenharbor"],
                        "every provider is a choice to hide")
 
         let labelProvider = try XCTUnwrap(document.fields.first { $0.id == "labelProvider" })
         XCTAssertEqual(labelProvider.kind, .choice)
         XCTAssertEqual(labelProvider.value, .choice("codex"))
         XCTAssertEqual(labelProvider.choices?.map(\.id),
-                       ["claude", "opencode-go", "gemini", "codex", "openrouter", "tokenharbor"])
+                       ["claude", "opencode-go", "gemini", "muse", "codex", "openrouter", "tokenharbor"])
 
         let refresh = try XCTUnwrap(document.fields.first { $0.id == "refreshSeconds" })
         XCTAssertEqual(refresh.kind, .number)

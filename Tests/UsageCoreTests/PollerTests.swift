@@ -16,7 +16,8 @@ final class PollerTests: XCTestCase {
                 return nil
             },
             env: { _ in nil },
-            agyExecutableCandidates: []
+            agyExecutableCandidates: [],
+            museExecutableCandidates: []
         )
 
         let poll = await Poller.poll(config: config, credentials: credentials)

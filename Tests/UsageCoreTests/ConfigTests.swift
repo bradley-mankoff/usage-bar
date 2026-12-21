@@ -8,7 +8,7 @@ final class ConfigTests: XCTestCase {
         let config = Config.load(from: missingConfigFile())
 
         XCTAssertEqual(config.shownProviders,
-                       [.claude, .openCodeGo, .gemini, .codex, .openRouter, .tokenHarbor])
+                       [.claude, .openCodeGo, .gemini, .museCode, .codex, .openRouter, .tokenHarbor])
     }
 
     func testWithNoConfigFileTheBarLabelsItselfWithClaude() {
@@ -52,21 +52,21 @@ final class ConfigTests: XCTestCase {
         let config = try loadConfig(#"{"providers": ["claude", "codex"]}"#)
 
         XCTAssertEqual(config.shownProviders,
-                       [.claude, .codex, .openCodeGo, .gemini, .openRouter, .tokenHarbor])
+                       [.claude, .codex, .openCodeGo, .gemini, .museCode, .openRouter, .tokenHarbor])
     }
 
     func testHiddenWinsOverProviders() throws {
         let config = try loadConfig(
             #"{"providers": ["claude", "codex"], "hidden": ["codex", "gemini"]}"#)
 
-        XCTAssertEqual(config.shownProviders, [.claude, .openCodeGo, .openRouter, .tokenHarbor])
+        XCTAssertEqual(config.shownProviders, [.claude, .openCodeGo, .museCode, .openRouter, .tokenHarbor])
     }
 
     func testAnEmptyProvidersListMeansNoParticularOrder() throws {
         let config = try loadConfig(#"{"providers": []}"#)
 
         XCTAssertEqual(config.shownProviders,
-                       [.claude, .openCodeGo, .gemini, .codex, .openRouter, .tokenHarbor])
+                       [.claude, .openCodeGo, .gemini, .museCode, .codex, .openRouter, .tokenHarbor])
     }
 
     func testThisMacsCurrentSettingsFileStillLoadsAndShowsTokenHarborLast() throws {
@@ -81,8 +81,10 @@ final class ConfigTests: XCTestCase {
 
         XCTAssertEqual(config.links.map(\.title), ["Jev"],
                        "the file was read, not replaced by the default")
+        // The file names five providers; Muse Code, which it does not name,
+        // follows them in the default order, before Token Harbor.
         XCTAssertEqual(config.shownProviders,
-                       [.claude, .openCodeGo, .gemini, .codex, .openRouter, .tokenHarbor])
+                       [.claude, .openCodeGo, .gemini, .codex, .openRouter, .museCode, .tokenHarbor])
     }
 
     func testTokenHarborCanBeNamedInProvidersAndTheLabel() throws {

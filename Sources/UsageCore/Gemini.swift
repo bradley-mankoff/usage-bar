@@ -1,13 +1,11 @@
 import Foundation
-import Darwin
 
 /// Gemini plan limits, read only by running Google's own `agy usage --json`
-/// as a bounded subprocess. usage-bar never reads the Google sign-in
-/// (Keychain item or any file agy keeps) and never calls a Google address
-/// itself: agy owns its credential, exactly as when it is run by hand.
+/// as a bounded subprocess through the shared `VendorProgram` runner.
+/// usage-bar never reads the Google sign-in (Keychain item or any file agy
+/// keeps) and never calls a Google address itself: agy owns its credential,
+/// exactly as when it is run by hand.
 public enum Gemini {
-    /// The most output read from one agy run.
-    static let maximumOutputBytes = 1024 * 1024
     /// How long one agy run may take before it is stopped.
     static let usageTimeout: TimeInterval = 90
 
@@ -45,172 +43,26 @@ public enum Gemini {
     /// drift from the bar text.
     static let menuBarWindowIDs = windows.prefix(2).map(\.id)
 
-    /// Runs `agy usage --json` once, as a bounded subprocess in a private
-    /// temporary working folder (closed standard input, auto-update off,
-    /// the timeout and output cap above), and parses what it prints. No
-    /// agy at any candidate path is a missing sign-in.
+    /// Runs `agy usage --json` once through the shared vendor-program
+    /// runner (closed standard input, auto-update off, a private
+    /// temporary working folder, the timeout above and the runner's
+    /// output cap), and parses what it prints. No agy at any candidate
+    /// path is a missing sign-in.
     static func fetch(credentials: Credentials) async throws -> SubscriptionUsage {
-        guard let executable = credentials.agyExecutableCandidates.first(where: {
-            FileManager.default.isExecutableFile(atPath: $0.path)
-        }) else {
-            throw UsageError.missingCredential("no agy program")
-        }
-        let workingDirectory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("usage-bar-agy-\(UUID().uuidString)", isDirectory: true)
+        let result: VendorProgram.Output
         do {
-            try FileManager.default.createDirectory(
-                at: workingDirectory, withIntermediateDirectories: true,
-                attributes: [.posixPermissions: 0o700])
-        } catch {
-            throw UsageError.badResponse("Gemini usage")
-        }
-        defer { try? FileManager.default.removeItem(at: workingDirectory) }
-
-        let timeout = credentials.agyUsageTimeout
-        let result: AgyRun
-        do {
-            result = try await Task.detached(priority: .userInitiated) {
-                try runAgy(executable: executable, workingDirectory: workingDirectory, timeout: timeout)
-            }.value
-        } catch let error as AgyRunError {
-            switch error {
-            case .timedOut: throw UsageError.timedOut("Gemini usage")
-            case .outputTooLarge: throw UsageError.badResponse("Gemini usage")
-            }
+            result = try await VendorProgram.run(
+                candidates: credentials.agyExecutableCandidates,
+                arguments: ["usage", "--json"],
+                environmentAdditions: ["AGY_CLI_DISABLE_AUTO_UPDATE": "true"],
+                timeout: credentials.agyUsageTimeout)
+        } catch let error as VendorProgram.Failure {
+            throw error.usageError(what: "Gemini usage", noProgram: "no agy program")
         }
         guard result.exitCode == 0 else {
-            var combined = result.stdout
-            combined.append(result.stderr)
-            throw unusable(String(decoding: combined, as: UTF8.self))
+            throw unusable(result.combinedText)
         }
         return try parse(result.stdout)
-    }
-
-    /// What one agy run printed and how it ended.
-    private struct AgyRun {
-        let stdout: Data
-        let stderr: Data
-        let exitCode: Int32
-    }
-
-    private enum AgyRunError: Error {
-        case timedOut
-        case outputTooLarge
-    }
-
-    /// Runs agy once and waits for it: standard input is the null device
-    /// (closed), the working folder is the caller's private temporary
-    /// folder, and `AGY_CLI_DISABLE_AUTO_UPDATE=true` is set however the
-    /// caller ran the bar. A run past `timeout`, or printing more than
-    /// `maximumOutputBytes` on standard output, is stopped.
-    private static func runAgy(
-        executable: URL, workingDirectory: URL, timeout: TimeInterval
-    ) throws -> AgyRun {
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = ["usage", "--json"]
-        process.currentDirectoryURL = workingDirectory
-        process.standardInput = FileHandle.nullDevice
-        var environment = ProcessInfo.processInfo.environment
-        environment["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
-        process.environment = environment
-        let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
-        process.standardOutput = stdoutPipe
-        process.standardError = stderrPipe
-
-        let stdout = CappedOutput(capacity: maximumOutputBytes)
-        let stderr = CappedOutput(capacity: maximumOutputBytes)
-        let stdoutDone = DispatchSemaphore(value: 0)
-        let stderrDone = DispatchSemaphore(value: 0)
-        DispatchQueue.global().async {
-            stdout.read(from: stdoutPipe.fileHandleForReading)
-            stdoutDone.signal()
-        }
-        DispatchQueue.global().async {
-            stderr.read(from: stderrPipe.fileHandleForReading)
-            stderrDone.signal()
-        }
-
-        do { try process.run() } catch {
-            throw UsageError.missingCredential("no agy program")
-        }
-        var timedOut = false
-        var tooLarge = false
-        let deadline = Date().addingTimeInterval(timeout)
-        while process.isRunning {
-            if stdout.exceeded {
-                tooLarge = true
-                stop(process)
-                break
-            }
-            if Date() >= deadline {
-                timedOut = true
-                stop(process)
-                break
-            }
-            Thread.sleep(forTimeInterval: 0.01)
-        }
-        process.waitUntilExit()
-        _ = stdoutDone.wait(timeout: .now() + 2)
-        _ = stderrDone.wait(timeout: .now() + 2)
-        if timedOut { throw AgyRunError.timedOut }
-        if tooLarge || stdout.exceeded { throw AgyRunError.outputTooLarge }
-        let exitCode: Int32 = process.terminationReason == .exit ? process.terminationStatus : 1
-        return AgyRun(stdout: stdout.data, stderr: stderr.data, exitCode: exitCode)
-    }
-
-    /// Stops a run that is out of time or out of room: terminate first,
-    /// then kill what ignores it, so no agy outlives the bar's patience.
-    private static func stop(_ process: Process) {
-        guard process.isRunning else { return }
-        process.terminate()
-        let graceDeadline = Date().addingTimeInterval(0.5)
-        while process.isRunning && Date() < graceDeadline {
-            Thread.sleep(forTimeInterval: 0.01)
-        }
-        if process.isRunning {
-            _ = Darwin.kill(process.processIdentifier, SIGKILL)
-        }
-    }
-
-    /// Output gathered from one pipe, keeping at most `capacity` bytes
-    /// and noting when more arrived than that.
-    private final class CappedOutput: @unchecked Sendable {
-        private let lock = NSLock()
-        private let capacity: Int
-        private var stored = Data()
-        private var overflow = false
-
-        init(capacity: Int) {
-            self.capacity = capacity
-        }
-
-        var data: Data {
-            lock.lock(); defer { lock.unlock() }
-            return stored
-        }
-
-        var exceeded: Bool {
-            lock.lock(); defer { lock.unlock() }
-            return overflow
-        }
-
-        func read(from handle: FileHandle) {
-            while true {
-                let chunk = handle.availableData
-                if chunk.isEmpty { return }
-                lock.lock()
-                let room = capacity - stored.count
-                if chunk.count > room {
-                    overflow = true
-                    if room > 0 { stored.append(chunk.prefix(room)) }
-                } else {
-                    stored.append(chunk)
-                }
-                lock.unlock()
-            }
-        }
     }
 
     /// One `agy usage --json` output as the Gemini plan's usage, in the
@@ -330,7 +182,7 @@ public enum Gemini {
     /// signed in with an API key (for which agy offers no usage command),
     /// or an agy too old to have the command. Anything else unreadable is
     /// a plain error, not a hidden card.
-    static func hidesCard(_ text: String) -> Bool {
+    private static func hidesCard(_ text: String) -> Bool {
         let lowered = text.lowercased()
         return [
             "not signed in", "signed out", "sign in", "sign-in", "signin",

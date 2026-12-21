@@ -205,6 +205,7 @@ public actor SnapshotRefresher {
             self.held.claude = Claude.keepingLastGood(self.held.claude, after: fresh.claude)
             self.held.openCodeGo = fresh.openCodeGo
             self.held.gemini = fresh.gemini
+            self.held.museCode = fresh.museCode
             self.held.openRouter = fresh.openRouter
             self.held.tokenHarbor = fresh.tokenHarbor
             self.held.codexSeats = fresh.codexSeats
