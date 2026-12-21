@@ -11,6 +11,7 @@ public struct Config: Equatable, Sendable {
         case claude
         case openCodeGo = "opencode-go"
         case gemini
+        case museCode = "muse"
         case codex
         case openRouter = "openrouter"
         case tokenHarbor = "tokenharbor"
@@ -82,6 +83,17 @@ public struct Config: Equatable, Sendable {
                         sectionID: "gemini",
                         piProviders: ["antigravity"],
                         result: { $0.gemini }
+                    )
+                )
+            case .museCode:
+                return Facts(
+                    title: "Muse Code",
+                    menuBarWindowIDs: MuseCode.menuBarWindowIDs,
+                    windowID: { $0.id },
+                    accounts: .subscription(
+                        sectionID: "muse",
+                        piProviders: ["muse-sdk"],
+                        result: { $0.museCode }
                     )
                 )
             case .codex:

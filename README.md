@@ -3,7 +3,7 @@
 usage-bar is a macOS menu bar item that shows how much of each AI subscription or credit
 balance is used. With no configuration its label is Claude's five-hour then weekly percent, and
 its menu holds one card per login that has a credential on this Mac: Claude, OpenCode Go,
-Gemini, every ChatGPT (Codex) seat, and every OpenRouter and Token Harbor login. A provider
+Gemini, Muse Code, every ChatGPT (Codex) seat, and every OpenRouter and Token Harbor login. A provider
 with several logins gets one card per login, titled with the pi login when more than one shows,
 such as `OpenRouter (orfree)`; with one login the title is the plain provider name. It
 reads every credential from where pi (by default `~/.pi/agent/auth.json`) and Claude Code
@@ -16,7 +16,13 @@ the Gemini provider reads no credential at all, and instead runs Google's own
 `agy usage --json` program, which uses agy's own sign-in exactly as it does
 when a person runs it by hand; usage-bar never reads the Keychain item or any file agy keeps,
 and never calls a Google address itself. The Gemini provider needs agy signed in on this Mac:
-without agy, or signed out of it (or signed in with an API key), there is no Gemini card. After
+without agy, or signed out of it (or signed in with an API key), there is no Gemini card. Muse Code is the
+same kind of exception: the Muse Code provider reads no credential at all, and instead runs Meta's own
+`muse usage --json` program, looked for at `~/.local/bin/muse` then `/opt/homebrew/bin/muse`, which uses
+Muse Code's own sign-in exactly as it does when a person runs it by hand, with `MUSE_NO_AUTO_UPDATE=1`
+and `MUSE_LOGIN=0` set for the run so it neither updates nor signs in; usage-bar never reads any file
+muse keeps and never calls a Meta address itself. The Muse Code provider needs Muse Code signed in on
+this Mac: without muse, or signed out of it, there is no Muse Code card. After
 every refresh the running app saves what its menu shows as one Bar Snapshot
 to `~/.local/state/bars/usage-bar.json`, so the status page and pi's footer read the same
 numbers without asking the providers again: it refreshes every 15 seconds while someone is
@@ -75,9 +81,9 @@ and is kept as it is.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `providers` | `["claude", "opencode-go", "gemini", "codex", "openrouter", "tokenharbor"]` | The order the provider cards appear in the menu. It sets the order only: a provider it does not name still shows, after the named ones, in the default order (Claude, OpenCode Go, Gemini, Codex, OpenRouter, Token Harbor), so an empty list means no particular order, not no cards. Every shown provider is polled and its credentials read (Gemini reads no credential: it runs agy, which must be signed in). Codex draws one card per seat, and OpenRouter and Token Harbor one card per login. A provider in `hidden` is left out. |
+| `providers` | `["claude", "opencode-go", "gemini", "muse", "codex", "openrouter", "tokenharbor"]` | The order the provider cards appear in the menu. It sets the order only: a provider it does not name still shows, after the named ones, in the default order (Claude, OpenCode Go, Gemini, Muse Code, Codex, OpenRouter, Token Harbor), so an empty list means no particular order, not no cards. Every shown provider is polled and its credentials read (Gemini and Muse Code read no credential: they run agy and muse, which must be signed in). Codex draws one card per seat, and OpenRouter and Token Harbor one card per login. A provider in `hidden` is left out. |
 | `hidden` | `[]` | Providers never polled and never shown, even when `providers` names them; their credentials are never read. It wins over `providers`. |
-| `menuBar` | `"claude"` | Which provider's windows the menu bar label shows, using that provider's first two windows: Claude's five-hour then weekly, OpenCode Go's rolling then weekly, Gemini's five-hour then weekly, the first Codex seat's five-hour then weekly, OpenRouter's share of its credits used, or Token Harbor's weekly use. A provider with several logins reads its first showing login in card order. If that provider is hidden or has no login, the label shows `?`. |
+| `menuBar` | `"claude"` | Which provider's windows the menu bar label shows, using that provider's first two windows: Claude's five-hour then weekly, OpenCode Go's rolling then weekly, Gemini's five-hour then weekly, Muse Code's five-hour then weekly, the first Codex seat's five-hour then weekly, OpenRouter's share of its credits used, or Token Harbor's weekly use. A provider with several logins reads its first showing login in card order. If that provider is hidden or has no login, the label shows `?`. |
 | `piAuthFile` | `"~/.pi/agent/auth.json"` | pi's auth file: the OAuth logins and API keys the bar reads for Claude, Codex, OpenCode Go and OpenRouter. Token Harbor's login is found in the model list (`models.json`) beside it. The Claude Code Keychain item is still read when `claude` is polled. |
 | `refreshSeconds` | `60` | How often the shown providers are polled, in seconds, from 60 to 3600. A value outside that range is read as the nearer limit. The menu's Refresh button polls at once when tapped, whatever this says. |
 | `links` | `[]` | Extra link cards after the provider cards. Each entry has a `title` and a `url`, and the menu shows it as a link that opens the URL in the default browser. |
@@ -86,7 +92,7 @@ A config that pins every key and adds a link card:
 
 ```json
 {
-  "providers": ["claude", "opencode-go", "gemini", "codex", "openrouter", "tokenharbor"],
+  "providers": ["claude", "opencode-go", "gemini", "muse", "codex", "openrouter", "tokenharbor"],
   "hidden": [],
   "menuBar": "claude",
   "piAuthFile": "~/.pi/agent/auth.json",
@@ -123,7 +129,7 @@ video is made from those frames.
 
 The usage endpoints the bar calls are the ones the providers' own apps use, not documented
 public APIs, so a provider can change them at any time. usage-bar is not affiliated with
-Anthropic, OpenAI, OpenCode, OpenRouter, Token Harbor or Google.
+Anthropic, OpenAI, OpenCode, OpenRouter, Token Harbor, Google or Meta.
 
 ## License
 
