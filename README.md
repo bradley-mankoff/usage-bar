@@ -28,7 +28,9 @@ to `~/.local/state/bars/usage-bar.json`, so the status page and pi's footer read
 numbers without asking the providers again: it refreshes every 15 seconds while someone is
 looking (the menu is open, or the status page's wanted marker is under a minute old) and
 every 60 seconds otherwise, asks the providers no more than once per `refreshSeconds`, and
-writes the same results again in between so the file's `generatedAt` stays fresh. The menu's
+writes the same results again in between so the file's `generatedAt` stays fresh. While the
+Mac's displays are asleep it does not refresh at all, so the file keeps the numbers from when
+they went dark; it refreshes again as soon as they wake. The menu's
 label and menu are drawn by bar-kit's shared renderer from that same Snapshot in memory, so
 the three bars look alike and the menu, the file and the status page cannot disagree. The
 menu's Refresh button asks the providers at once when tapped, even inside `refreshSeconds`;
@@ -60,7 +62,7 @@ usage-bar reads `~/.config/usage-bar/config.json` when it launches and watches i
 running: a saved change is picked up within a few seconds and the providers are polled at
 once with the new settings, with no restart. Every key is optional: without a file the bar
 shows every login that has a credential, labels itself with Claude, reads pi's auth
-file and refreshes every minute.
+file and refreshes every minute while the displays are awake.
 
 The installer also puts `usage-bar-snapshot` and `usage-bar-config` in `~/.local/bin`.
 
