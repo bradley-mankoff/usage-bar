@@ -8,7 +8,7 @@ with several logins gets one card per login, titled with the pi login when more 
 such as `OpenRouter (orfree)`; with one login the title is the plain provider name. It
 reads every credential from where pi (by default `~/.pi/agent/auth.json`) and Claude Code
 (the login Keychain item `Claude Code-credentials`) already keep it, never refreshes or writes
-one, and polls them once a minute. Token Harbor's key comes from pi's model list, `models.json` beside that auth file,
+one, and polls them once a minute by default while the Mac's displays are awake. Token Harbor's key comes from pi's model list, `models.json` beside that auth file,
 read the way pi reads it: a value starting with `!` is a command whose output is the key, a
 value naming a set environment variable is that variable, and anything else is the key
 itself; an `api_key` entry of the same name in pi's auth file wins. Gemini is the exception:
@@ -28,7 +28,9 @@ to `~/.local/state/bars/usage-bar.json`, so the status page and pi's footer read
 numbers without asking the providers again: it refreshes every 15 seconds while someone is
 looking (the menu is open, or the status page's wanted marker is under a minute old) and
 every 60 seconds otherwise, asks the providers no more than once per `refreshSeconds`, and
-writes the same results again in between so the file's `generatedAt` stays fresh. The menu's
+writes the same results again in between so the file's `generatedAt` stays fresh. While the
+Mac's displays are asleep it does not refresh unless its settings file changes, so the file
+otherwise keeps the numbers from when they went dark; it refreshes again as soon as they wake. The menu's
 label and menu are drawn by bar-kit's shared renderer from that same Snapshot in memory, so
 the three bars look alike and the menu, the file and the status page cannot disagree. The
 menu's Refresh button asks the providers at once when tapped, even inside `refreshSeconds`;
@@ -60,7 +62,7 @@ usage-bar reads `~/.config/usage-bar/config.json` when it launches and watches i
 running: a saved change is picked up within a few seconds and the providers are polled at
 once with the new settings, with no restart. Every key is optional: without a file the bar
 shows every login that has a credential, labels itself with Claude, reads pi's auth
-file and refreshes every minute.
+file and refreshes every minute while the displays are awake.
 
 The installer also puts `usage-bar-snapshot` and `usage-bar-config` in `~/.local/bin`.
 
