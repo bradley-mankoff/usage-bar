@@ -164,16 +164,43 @@ public struct PiChainsAnswer: Equatable, Sendable {
 /// printed is never part of it: its output may name private things, so no
 /// case carries any of it.
 public enum PiChainsReaderError: Error, Equatable, Sendable {
-    case missingReader
+    /// No pi-chains at all in the sign-in file's folder.
+    case missingPiChains
     case missingNode
+    /// pi-chains is there, but the installed reader is too old: its
+    /// folder lacks the usage reader, or it refuses `--except`.
+    case needsUpdating
     case timedOut
     case couldNotRun
     case badAnswer
 
-    /// The one sentence the Snapshot's pi-chains notice speaks for every
-    /// case today.
+    /// The heading of the Snapshot's pi-chains notice: plainly missing
+    /// when pi-chains is not installed, the topic otherwise.
+    public var snapshotTitle: String {
+        switch self {
+        case .missingPiChains: return "pi-chains is missing"
+        default: return "pi-chains"
+        }
+    }
+
+    /// The one plain sentence the Snapshot's pi-chains notice speaks
+    /// for this case, and what to do about it where there is something
+    /// to do. Never anything the reader printed.
     public var snapshotText: String {
-        "usage-bar could not get its numbers from pi-chains"
+        switch self {
+        case .missingPiChains:
+            return "pi install git:github.com/bradley-mankoff/pi-chains"
+        case .missingNode:
+            return "Node is missing, so pi-chains cannot be run"
+        case .needsUpdating:
+            return "pi-chains needs updating, so usage-bar cannot use its usage reader. Run pi update git:github.com/bradley-mankoff/pi-chains"
+        case .timedOut:
+            return "pi-chains took too long to answer"
+        case .couldNotRun:
+            return "usage-bar could not get its numbers from pi-chains"
+        case .badAnswer:
+            return "The answer from pi-chains could not be read"
+        }
     }
 }
 
@@ -215,10 +242,17 @@ public struct PiChainsReader: Sendable {
         config.piAuthFile.deletingLastPathComponent()
     }
 
+    /// The installed pi-chains folder inside the sign-in file's folder:
+    /// the one place pi-chains is looked for.
+    static func piChainsFolder(config: Config) -> URL {
+        agentFolder(config: config)
+            .appendingPathComponent("git/github.com/bradley-mankoff/pi-chains")
+    }
+
     /// The installed reader inside the sign-in file's folder.
     public func readerURL(config: Config) -> URL {
-        Self.agentFolder(config: config)
-            .appendingPathComponent("git/github.com/bradley-mankoff/pi-chains/bin/pi-chains-usage.mjs")
+        Self.piChainsFolder(config: config)
+            .appendingPathComponent("bin/pi-chains-usage.mjs")
     }
 
     /// The arguments one ask runs the reader with, the reader itself
@@ -245,13 +279,19 @@ public struct PiChainsReader: Sendable {
     public func answer(config: Config, refresh: Bool) async -> Result<PiChainsAnswer, PiChainsReaderError> {
         let reader = readerURL(config: config)
         guard FileManager.default.fileExists(atPath: reader.path) else {
-            return .failure(.missingReader)
+            // No pi-chains folder at all is a missing install; a folder
+            // that is there without its usage reader is an old install
+            // that needs updating.
+            return .failure(
+                FileManager.default.fileExists(atPath: Self.piChainsFolder(config: config).path)
+                    ? .needsUpdating : .missingPiChains)
         }
+        let arguments = Self.arguments(config: config, refresh: refresh, readerURL: reader)
         let output: VendorProgram.Output
         do {
             output = try await VendorProgram.run(
                 candidates: nodeCandidates,
-                arguments: Self.arguments(config: config, refresh: refresh, readerURL: reader),
+                arguments: arguments,
                 environmentAdditions: [:],
                 timeout: timeout)
         } catch let failure as VendorProgram.Failure {
@@ -265,7 +305,18 @@ public struct PiChainsReader: Sendable {
         } catch {
             return .failure(.couldNotRun)
         }
-        guard output.exitCode == 0 else { return .failure(.couldNotRun) }
+        guard output.exitCode == 0 else {
+            // The reader exits 2 for an argument it refuses and 1 for
+            // other failures, such as a login file it cannot read. Only
+            // a refusal of `--except` is an installed reader too old to
+            // know the argument; every other nonzero exit, including
+            // one stopped by a signal (which the runner reports as 1),
+            // is the generic failure. What it printed is never read
+            // for this, let alone shown.
+            return .failure(
+                arguments.contains("--except") && output.exitCode == 2
+                    ? .needsUpdating : .couldNotRun)
+        }
         do {
             return .success(try PiChainsAnswer.decode(output.stdout))
         } catch {

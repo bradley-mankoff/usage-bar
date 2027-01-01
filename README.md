@@ -31,8 +31,15 @@ least one of its windows still has a reset time ahead; once all have passed, or 
 window has a reset time, it has no card. One whose check failed but which has kept numbers
 shows them, and one whose check failed with no numbers shows a red notice with the
 reader's reason. A Muse Code login
-with no window and a good check has no card. When the reader cannot be run at all, one red
-notice says that usage-bar could not get its numbers from pi-chains. A config file can order the
+with no window and a good check has no card. When the reader cannot be asked at all, one red
+notice first in the menu says which reason stopped it, never anything the
+reader itself printed: that pi-chains is missing, with the command that installs it
+(`pi install git:github.com/bradley-mankoff/pi-chains`); that Node is missing; that pi-chains
+needs updating, with the command that updates it
+(`pi update git:github.com/bradley-mankoff/pi-chains`); that pi-chains took too long to
+answer; that its answer could not be read; or,
+when the reader ran but failed, that usage-bar could not get its numbers from pi-chains.
+Cards already shown stay below the notice. A config file can order the
 providers, hide some, choose the menu bar label, the pi auth file, the refresh interval and extra link
 cards; see [Configuration](#configuration).
 

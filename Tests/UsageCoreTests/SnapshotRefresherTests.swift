@@ -105,6 +105,28 @@ final class SnapshotRefresherTests: XCTestCase {
         XCTAssertEqual(meters.map(\.id), ["claude"], "the earlier good cards stay under the notice")
     }
 
+    func testTheNoticeIsGoneAtTheFirstRefreshAfterTheReaderAnswers() async throws {
+        let stub = FetchStub(results: [
+            .failure(.missingPiChains),
+            .success(answer(claudeFraction: 0.12, weeklyFraction: 0.40)),
+        ])
+        let refresher = makeRefresher(stub: stub)
+
+        let failed = await refresher.refresh(now: start)
+        XCTAssertEqual(failed.readerError, .missingPiChains)
+        XCTAssertEqual(failed.usageSnapshot.snapshot.sections.first?.id, "pi-chains")
+
+        let answered = await refresher.refresh(now: start.addingTimeInterval(60))
+
+        XCTAssertNil(answered.readerError)
+        XCTAssertNotNil(answered.answer)
+        XCTAssertFalse(
+            answered.usageSnapshot.snapshot.sections.contains { $0.id == "pi-chains" },
+            "the notice goes at the first refresh after the reader answers")
+        let decoded = try Snapshot.decode(Data(contentsOf: snapshotFile.url(forSource: "usage-bar")))
+        XCTAssertEqual(decoded.sections.map { $0.id ?? "" }, ["claude"])
+    }
+
     // MARK: - Throttling on bar-kit's Looking schedule
 
     func testOnTheFifteenSecondLookingScheduleReaderIsAskedOncePerRefreshSeconds() async throws {

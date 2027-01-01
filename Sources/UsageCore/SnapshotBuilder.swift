@@ -142,7 +142,7 @@ public enum SnapshotBuilder {
         var piProvidersBySectionID: [String: [String]] = [:]
         if let readerError {
             sections.append(.notice(NoticeSection(
-                id: "pi-chains", title: "pi-chains",
+                id: "pi-chains", title: readerError.snapshotTitle,
                 text: readerError.snapshotText, color: .red
             )))
         }

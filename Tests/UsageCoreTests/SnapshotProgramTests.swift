@@ -68,9 +68,11 @@ final class SnapshotProgramTests: XCTestCase {
         try assertMatchesExpected(output, expected: Data(contentsOf: fixture("expected-snapshot.json")))
     }
 
-    func testBuiltProgramWithNoReaderAtAllPrintsThePiChainsNoticeFirst() throws {
+    func testBuiltProgramWithNoPiChainsPrintsTheMissingNoticeFirstWithTheInstallCommandAndTheLinkCards() throws {
         let folder = try temporaryFolder()
-        let configFile = try writeConfig(in: folder, hidden: nil)
+        let configFile = try writeConfig(
+            in: folder, hidden: nil,
+            links: #"[{"title": "OpenAI usage", "url": "https://example.com/usage"}]"#)
 
         let output = try run(executable: builtProgram, arguments: [configFile.path], environment: [:])
 
@@ -80,8 +82,14 @@ final class SnapshotProgramTests: XCTestCase {
             return XCTFail("expected a pi-chains notice first, got \(snapshot.sections.first?.kind.rawValue ?? "none")")
         }
         XCTAssertEqual(notice.id, "pi-chains")
+        XCTAssertEqual(notice.title, "pi-chains is missing")
         XCTAssertEqual(notice.color, .red)
-        XCTAssertEqual(notice.text, "usage-bar could not get its numbers from pi-chains")
+        XCTAssertEqual(notice.text, "pi install git:github.com/bradley-mankoff/pi-chains")
+        guard case .links(let links) = snapshot.sections.last else {
+            return XCTFail("expected the configured link cards last, got \(snapshot.sections.last?.kind.rawValue ?? "none")")
+        }
+        XCTAssertEqual(links.items.map(\.title), ["OpenAI usage"])
+        XCTAssertEqual(links.items.map(\.url), [URL(string: "https://example.com/usage")!])
     }
 
     /// The same committed answer without a seat's `resetCredits` and
@@ -250,13 +258,15 @@ final class SnapshotProgramTests: XCTestCase {
     }
 
     /// Writes the settings file naming `folder/auth.json` as the sign-in
-    /// file, with `hidden` as the raw JSON list contents when given.
-    private func writeConfig(in folder: URL, hidden: String?) throws -> URL {
+    /// file, with `hidden` as the raw JSON list contents and `links`
+    /// as a raw JSON array when either is given.
+    private func writeConfig(in folder: URL, hidden: String?, links: String? = nil) throws -> URL {
         let authFile = folder.appendingPathComponent("auth.json")
         try Data("{}".utf8).write(to: authFile)
         let configFile = folder.appendingPathComponent("config.json")
         let hiddenField = hidden.map { ", \"hidden\": [\($0)]" } ?? ""
-        try Data(#"{"piAuthFile": "\#(authFile.path)"\#(hiddenField)}"#.utf8)
+        let linksField = links.map { ", \"links\": \($0)" } ?? ""
+        try Data(#"{"piAuthFile": "\#(authFile.path)"\#(hiddenField)\#(linksField)}"#.utf8)
             .write(to: configFile)
         return configFile
     }
