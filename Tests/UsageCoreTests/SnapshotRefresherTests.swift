@@ -35,7 +35,7 @@ final class SnapshotRefresherTests: XCTestCase {
 
         let outcome = await refresher.refresh(now: start)
         XCTAssertNil(outcome.writeError)
-        XCTAssertEqual(outcome.lastPolledAt, start)
+        XCTAssertEqual(outcome.lastAskedAt, start)
 
         let url = snapshotFile.url(forSource: "usage-bar")
         XCTAssertEqual(url.path, home.path + "/.local/state/bars/usage-bar.json")
@@ -181,7 +181,7 @@ final class SnapshotRefresherTests: XCTestCase {
         let outcome = await refresher.refresh(now: start)
 
         XCTAssertNotNil(outcome.writeError, "the failed write is reported separately")
-        XCTAssertEqual(outcome.lastPolledAt, start)
+        XCTAssertEqual(outcome.lastAskedAt, start)
         let held = try XCTUnwrap(outcome.answer)
         XCTAssertNil(outcome.readerError)
         XCTAssertEqual(held.logins.first?.windows.first?.usedFraction, 0.12,
@@ -218,7 +218,7 @@ final class SnapshotRefresherTests: XCTestCase {
         let rewritten = await refresher.refresh(now: start.addingTimeInterval(15))
 
         XCTAssertEqual(stub.count, 1)
-        XCTAssertEqual(rewritten.lastPolledAt, start,
+        XCTAssertEqual(rewritten.lastAskedAt, start,
                        "a rewrite that asks nothing must not move the Updated time")
         let decoded = try Snapshot.decode(Data(contentsOf: snapshotFile.url(forSource: "usage-bar")))
         XCTAssertEqual(decoded.generatedAt, start.addingTimeInterval(15),
@@ -238,7 +238,7 @@ final class SnapshotRefresherTests: XCTestCase {
         XCTAssertEqual(stub.count, 2)
         XCTAssertEqual(stub.refreshFlags, [false, true],
                        "the schedule asks without a refresh and the Refresh button with one")
-        XCTAssertEqual(forced.lastPolledAt, start.addingTimeInterval(15))
+        XCTAssertEqual(forced.lastAskedAt, start.addingTimeInterval(15))
         let held = try XCTUnwrap(forced.answer)
         XCTAssertEqual(held.logins.first?.windows.first?.usedFraction, 0.50)
     }

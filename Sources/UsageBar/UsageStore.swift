@@ -73,7 +73,7 @@ final class UsageStore: ObservableObject {
         // first refresh runs — which can take a while, and cannot run
         // at all while the displays sleep. A model a caller already
         // seeded keeps its own first Snapshot.
-        let startingSnapshot = SnapshotBuilder.buildBeforeFirstPoll(
+        let startingSnapshot = SnapshotBuilder.buildBeforeFirstAsk(
             config: config, now: Date()
         ).snapshot
         let model = model ?? BarSnapshotModel(

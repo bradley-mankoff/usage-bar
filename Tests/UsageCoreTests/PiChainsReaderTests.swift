@@ -197,6 +197,50 @@ final class PiChainsReaderTests: XCTestCase {
         XCTAssertFalse(encoded.contains(marker), "the Snapshot must never show what the reader printed")
     }
 
+    // MARK: - The bounded run: no input, a private temporary folder, an output cap
+
+    func testStandInReaderRunsInATemporaryFolder() async throws {
+        let run = try await recordedRun()
+
+        let temporary = FileManager.default.temporaryDirectory.path
+        XCTAssertTrue(run.cwd.hasPrefix(temporary) || run.cwd.hasPrefix("/private" + temporary),
+                      "the working folder \(run.cwd) is under the temporary folder")
+    }
+
+    func testStandInReaderWorkingFolderIsNotThePiFolder() async throws {
+        let run = try await recordedRun()
+
+        XCTAssertNotEqual(
+            URL(fileURLWithPath: run.cwd).resolvingSymlinksInPath().path,
+            run.folder.resolvingSymlinksInPath().path)
+    }
+
+    func testStandInReaderWorkingFolderIsPrivate() async throws {
+        let run = try await recordedRun()
+
+        XCTAssertEqual(run.record["mode"], "700")
+    }
+
+    func testStandInReaderWorkingFolderIsRemovedAfterwards() async throws {
+        let run = try await recordedRun()
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: run.cwd),
+                       "the working folder \(run.cwd) is removed afterwards")
+    }
+
+    func testAReaderThatPrintsMoreOutputThanTheCapCouldNotRun() async throws {
+        let folder = try temporaryFolder()
+        try installReaderScript(in: folder, script: "process.stdout.write(\"a\".repeat(2000000));")
+
+        let result = await PiChainsReader(nodeCandidates: PiChainsReader.liveNodeCandidates)
+            .answer(config: config(in: folder), refresh: false)
+
+        XCTAssertEqual(result.failure, .couldNotRun)
+        let error = try XCTUnwrap(result.failure)
+        let notice = try notice(for: error, in: folder)
+        XCTAssertEqual(notice.text, "usage-bar could not get its numbers from pi-chains")
+    }
+
     // MARK: - Helpers
 
     private func config(in folder: URL, hidden: [Config.Provider] = []) -> Config {
@@ -229,6 +273,30 @@ final class PiChainsReaderTests: XCTestCase {
         try FileManager.default.createDirectory(
             at: reader.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(script.utf8).write(to: reader)
+    }
+
+    /// One ask through a recording stand-in reader: it records its
+    /// working folder and that folder's permissions as JSON, then prints the
+    /// committed reader answer.
+    private func recordedRun() async throws -> (folder: URL, record: [String: String], cwd: String) {
+        let folder = try temporaryFolder()
+        let record = folder.appendingPathComponent("reader-record.json")
+        let script = """
+        import { readFileSync, writeFileSync, statSync } from "node:fs";
+        writeFileSync(\(quoted(record.path)), JSON.stringify({
+          cwd: process.cwd(),
+          mode: (statSync(process.cwd()).mode & 0o777).toString(8),
+        }));
+        process.stdout.write(readFileSync(\(quoted(fixture("pi-chains-usage.json").path)), "utf8"));
+        """
+        try installReaderScript(in: folder, script: script)
+
+        _ = await PiChainsReader(nodeCandidates: PiChainsReader.liveNodeCandidates, timeout: 5)
+            .answer(config: config(in: folder), refresh: false)
+        let recorded = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(contentsOf: record)) as? [String: String],
+            "the stand-in reader recorded its run")
+        return (folder, recorded, try XCTUnwrap(recorded["cwd"]))
     }
 
     private func temporaryFolder() throws -> URL {

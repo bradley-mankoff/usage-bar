@@ -39,7 +39,7 @@ import BarSnapshot
 /// once-per-`refreshSeconds` limit binds the schedule, not the
 /// person's own tap, and a scheduled ask never asks with a refresh.
 /// A refresh that asks nothing (a rewrite between asks) leaves
-/// `lastPolledAt` where it was, so the next ask is still
+/// `lastAskedAt` where it was, so the next ask is still
 /// due `refreshSeconds` after the reader was last asked; the menu's
 /// "Updated" time is the Snapshot's `generatedAt`, which that rewrite
 /// does advance.
@@ -57,7 +57,7 @@ public actor SnapshotRefresher {
         /// handing it to bar-kit's renderer in memory shows exactly what
         /// the file holds.
         public let usageSnapshot: UsageSnapshot
-        public let lastPolledAt: Date?
+        public let lastAskedAt: Date?
         public let writeError: Error?
     }
 
@@ -80,7 +80,7 @@ public actor SnapshotRefresher {
     private var heldReaderError: PiChainsReaderError?
     /// When the reader was last asked, good ask or bad, or nil before
     /// the first ask.
-    private var lastPolledAt: Date?
+    private var lastAskedAt: Date?
     /// The ask currently running, if any: a refresh that arrives while
     /// it runs awaits this task rather than asking the reader again.
     private var inFlightAsk: Task<Void, Never>?
@@ -119,8 +119,8 @@ public actor SnapshotRefresher {
         if let inFlightAsk {
             await inFlightAsk.value
         } else if forceAsk
-            || lastPolledAt.map({ now.timeIntervalSince($0) >= TimeInterval(config.refreshSeconds) }) ?? true {
-            await askProviders(now: now, refresh: forceAsk)
+            || lastAskedAt.map({ now.timeIntervalSince($0) >= TimeInterval(config.refreshSeconds) }) ?? true {
+            await askReader(now: now, refresh: forceAsk)
         }
         // Not due and no ask running: write what is held again
         // below, with a fresh `generatedAt`, and ask nothing.
@@ -142,7 +142,7 @@ public actor SnapshotRefresher {
                 forSource: usageSnapshot.snapshot.source
             )
         } catch { writeError = error }
-        return Outcome(answer: heldAnswer, readerError: heldReaderError, usageSnapshot: usageSnapshot, lastPolledAt: lastPolledAt, writeError: writeError)
+        return Outcome(answer: heldAnswer, readerError: heldReaderError, usageSnapshot: usageSnapshot, lastAskedAt: lastAskedAt, writeError: writeError)
     }
 
     /// Reloads the settings from `url`, puts them in force and asks at
@@ -172,7 +172,7 @@ public actor SnapshotRefresher {
                 // force.
                 await inFlightAsk.value
             } else {
-                await askProviders(now: now, refresh: false)
+                await askReader(now: now, refresh: false)
             }
         }
         return makeOutcome(now: now)
@@ -208,9 +208,9 @@ public actor SnapshotRefresher {
     /// arrives while it runs awaits the same task: `await fetch(...)`
     /// suspends this actor's task, not the actor, and the next refresh
     /// can enter, find the task, and wait on it instead of asking twice.
-    /// Setting `lastPolledAt` any earlier would let a second refresh
+    /// Setting `lastAskedAt` any earlier would let a second refresh
     /// start a second ask before the first answered.
-    private func askProviders(now: Date, refresh: Bool) async {
+    private func askReader(now: Date, refresh: Bool) async {
         let configAtAsk = config
         let generationAtAsk = settingsGeneration
         let task = Task {
@@ -221,7 +221,7 @@ public actor SnapshotRefresher {
             case .failure(let error):
                 self.heldReaderError = error
             }
-            self.lastPolledAt = now
+            self.lastAskedAt = now
             self.lastCompletedAskGeneration = generationAtAsk
             self.inFlightAsk = nil
         }

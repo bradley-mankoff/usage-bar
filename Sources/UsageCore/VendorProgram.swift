@@ -1,13 +1,13 @@
 import Foundation
 import Darwin
 
-/// One bounded run of a vendor's own program: the runner the Gemini and
-/// Muse Code providers share to ask a program installed on this Mac for
-/// its usage (`agy usage --json`, `muse usage --json`), without either
-/// provider reading that program's sign-in itself. The caller names where
-/// the program may be found, the arguments it takes, the environment
-/// additions for the run and how long it may take; the output and the
-/// exit code come back for the caller to read as it understands them.
+/// One bounded run of a program installed on this Mac: the runner
+/// `PiChainsReader` uses to run pi-chains' usage reader (`node` with
+/// `pi-chains-usage.mjs --json`), so usage-bar itself asks no provider
+/// and reads no sign-in. The caller names where the program may be
+/// found, the arguments it takes and how long it may take; the output
+/// and the exit code come back for the caller to read as it understands
+/// them.
 ///
 /// The run is bounded the same way for every caller: standard input is
 /// the null device (closed), the working folder is a private temporary
@@ -22,17 +22,7 @@ enum VendorProgram {
     /// What one run printed and how it ended.
     struct Output {
         let stdout: Data
-        let stderr: Data
         let exitCode: Int32
-
-        /// Everything the run printed, on either stream, as one text:
-        /// a failed program may complain on standard output, standard
-        /// error, or both, and the caller reads the complaint whole.
-        var combinedText: String {
-            var both = stdout
-            both.append(stderr)
-            return String(decoding: both, as: UTF8.self)
-        }
     }
 
     enum Failure: Error {
@@ -40,34 +30,15 @@ enum VendorProgram {
         case couldNotCreateWorkingFolder
         case timedOut
         case outputTooLarge
-
-        /// This failed run as a usage error in the caller's words: no
-        /// program is that caller's missing sign-in, a folder that could
-        /// not be made or output over the cap is a response that cannot
-        /// be read, and a timeout is a timeout. Both vendor providers
-        /// read a failed run this way, so the switch lives here once
-        /// rather than in each provider.
-        func usageError(what: String, noProgram: String) -> UsageError {
-            switch self {
-            case .noProgram:
-                return .missingCredential(noProgram)
-            case .couldNotCreateWorkingFolder, .outputTooLarge:
-                return .badResponse(what)
-            case .timedOut:
-                return .timedOut(what)
-            }
-        }
     }
 
     /// Runs the first executable among `candidates` once with
-    /// `arguments`, every addition in `environmentAdditions` set however
-    /// the caller ran the bar, and a private temporary working folder,
+    /// `arguments` and a private temporary working folder,
     /// waiting at most `timeout` and reading at most
     /// `maximumOutputBytes` from the program.
     static func run(
         candidates: [URL],
         arguments: [String],
-        environmentAdditions: [String: String],
         timeout: TimeInterval
     ) async throws -> Output {
         guard let executable = candidates.first(where: {
@@ -89,7 +60,6 @@ enum VendorProgram {
         return try await Task.detached(priority: .userInitiated) {
             try run(
                 executable: executable, arguments: arguments,
-                environmentAdditions: environmentAdditions,
                 workingDirectory: workingDirectory, timeout: timeout)
         }.value
     }
@@ -99,7 +69,7 @@ enum VendorProgram {
     /// temporary folder. A run past `timeout`, or printing more than
     /// `maximumOutputBytes` on standard output, is stopped.
     private static func run(
-        executable: URL, arguments: [String], environmentAdditions: [String: String],
+        executable: URL, arguments: [String],
         workingDirectory: URL, timeout: TimeInterval
     ) throws -> Output {
         let process = Process()
@@ -107,17 +77,14 @@ enum VendorProgram {
         process.arguments = arguments
         process.currentDirectoryURL = workingDirectory
         process.standardInput = FileHandle.nullDevice
-        var environment = ProcessInfo.processInfo.environment
-        for (name, value) in environmentAdditions {
-            environment[name] = value
-        }
-        process.environment = environment
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
 
         let stdout = CappedOutput(capacity: maximumOutputBytes)
+        // Standard error is read and discarded: no caller reads it, and
+        // an unread pipe could block the program.
         let stderr = CappedOutput(capacity: maximumOutputBytes)
         let stdoutDone = DispatchSemaphore(value: 0)
         let stderrDone = DispatchSemaphore(value: 0)
@@ -155,7 +122,7 @@ enum VendorProgram {
         if timedOut { throw Failure.timedOut }
         if tooLarge || stdout.exceeded { throw Failure.outputTooLarge }
         let exitCode: Int32 = process.terminationReason == .exit ? process.terminationStatus : 1
-        return Output(stdout: stdout.data, stderr: stderr.data, exitCode: exitCode)
+        return Output(stdout: stdout.data, exitCode: exitCode)
     }
 
     /// Stops a run that is out of time or out of room: terminate first,

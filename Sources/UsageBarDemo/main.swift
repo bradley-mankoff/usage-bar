@@ -107,7 +107,7 @@ let demoStart = Date()
 func demoSnapshot(now: Date, staleProvider: String? = nil) -> Snapshot {
     let config = Config(
         providers: [.claude, .openCodeGo, .gemini, .museCode, .codex, .openRouter], menuBar: .claude,
-        piAuthFile: URL(fileURLWithPath: "/nonexistent/auth.json"),
+        piAuthFile: URL(fileURLWithPath: "/nonexistent/agent/sign-in.json"),
         refreshSeconds: 60,
         links: [Config.Link(title: "OpenAI usage",
                             url: URL(string: "https://platform.openai.com/usage")!)]

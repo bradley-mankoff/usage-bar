@@ -3,8 +3,9 @@ import Foundation
 import BarSnapshot
 @testable import UsageCore
 
-/// The Snapshot builder seam: fixed results and a fixed clock in, one Bar
-/// Snapshot out, exactly as the Epic's Spec gives the Snapshot contents.
+/// The Snapshot builder seam: fixed reader answers and a fixed clock in,
+/// one Bar Snapshot out, exactly as the Epic's Spec gives the Snapshot
+/// contents.
 final class SnapshotBuilderTests: XCTestCase {
     private let now = SnapshotBuilderTests.fixedNow
 
@@ -13,40 +14,39 @@ final class SnapshotBuilderTests: XCTestCase {
     // MARK: - Headers and label
 
     func testSnapshotSchemaIsBarSnapshotVersionOne() {
-        let built = build(config: makeConfig(providers: [.claude], refreshSeconds: 60), poll: emptyPoll())
+        let built = build(config: makeConfig(providers: [.claude], refreshSeconds: 60), answer: emptyAnswer())
 
         XCTAssertEqual(built.snapshot.schema, "bar-snapshot/1")
     }
 
     func testSnapshotSourceIsUsageBar() {
-        let built = build(config: makeConfig(providers: [.claude], refreshSeconds: 60), poll: emptyPoll())
+        let built = build(config: makeConfig(providers: [.claude], refreshSeconds: 60), answer: emptyAnswer())
 
         XCTAssertEqual(built.snapshot.source, "usage-bar")
     }
 
     func testSnapshotTitleIsUsage() {
-        let built = build(config: makeConfig(providers: [.claude], refreshSeconds: 60), poll: emptyPoll())
+        let built = build(config: makeConfig(providers: [.claude], refreshSeconds: 60), answer: emptyAnswer())
 
         XCTAssertEqual(built.snapshot.title, "Usage")
     }
 
     func testSnapshotGeneratedAtIsTheTimeItWasBuilt() {
-        let built = build(config: makeConfig(providers: [.claude], refreshSeconds: 60), poll: emptyPoll())
+        let built = build(config: makeConfig(providers: [.claude], refreshSeconds: 60), answer: emptyAnswer())
 
         XCTAssertEqual(built.snapshot.generatedAt, now)
     }
 
     func testSnapshotRefreshSecondsIsTheConfiguredInterval() {
-        let built = build(config: makeConfig(providers: [.claude], refreshSeconds: 60), poll: emptyPoll())
+        let built = build(config: makeConfig(providers: [.claude], refreshSeconds: 60), answer: emptyAnswer())
 
         XCTAssertEqual(built.snapshot.refreshSeconds, 60)
     }
 
     func testLabelEqualsTheMenuBarLabelTodayAndCarriesTheWorseWindowColor() throws {
-        let claude = claudeUsage(fiveHour: 0.12, weekly: 0.85)
         let built = build(
             config: makeConfig(providers: [.claude]),
-            poll: Poll(claude: .success(claude), openCodeGo: nil, codexSeats: [])
+            answer: answer([claudeLogin(fiveHour: 0.12, weekly: 0.85)])
         )
 
         XCTAssertEqual(built.snapshot.label.text, "12% \u{00B7} 85%")
@@ -54,13 +54,12 @@ final class SnapshotBuilderTests: XCTestCase {
     }
 
     func testLabelShowsQuestionMarkWhenTheLabelProviderIsHidden() {
-        // The label's provider is hidden, but the held Claude result is
-        // still in the poll: the label must not read windows from a
-        // hidden provider, so it shows "?" as the README says.
-        let claude = claudeUsage(fiveHour: 0.12, weekly: 0.40)
+        // The label's provider is hidden, but its login is still in the
+        // held answer: the label must not read windows from a hidden
+        // provider, so it shows "?" as the README says.
         let built = build(
             config: makeConfig(providers: [.claude, .openCodeGo], hidden: [.claude], menuBar: .claude),
-            poll: Poll(claude: .success(claude), openCodeGo: nil, codexSeats: [])
+            answer: answer([claudeLogin(fiveHour: 0.12, weekly: 0.40)])
         )
 
         XCTAssertEqual(built.snapshot.label.text, "?")
@@ -68,34 +67,77 @@ final class SnapshotBuilderTests: XCTestCase {
     }
 
     func testLabelIsGreenWhenBothMenuBarWindowsAreGreen() {
-        let claude = claudeUsage(fiveHour: 0.12, weekly: 0.40)
         let built = build(
             config: makeConfig(providers: [.claude]),
-            poll: Poll(claude: .success(claude), openCodeGo: nil, codexSeats: [])
+            answer: answer([claudeLogin(fiveHour: 0.12, weekly: 0.40)])
         )
 
         XCTAssertEqual(built.snapshot.label.text, "12% \u{00B7} 40%")
         XCTAssertEqual(built.snapshot.label.color, .green)
     }
 
+    func testGeminiLabelIsFiveHourThenWeekly() {
+        let built = build(
+            config: makeConfig(providers: [.gemini], menuBar: .gemini),
+            answer: answer([
+                login(
+                    provider: "gemini", id: "gemini", piLogins: ["antigravity"],
+                    windows: [
+                        window("five_hour", fraction: 0.25, resetsAt: now.addingTimeInterval(3 * 3600)),
+                        window("weekly", fraction: 0.40, resetsAt: now.addingTimeInterval(6 * 86400)),
+                    ])
+            ])
+        )
+
+        XCTAssertEqual(built.snapshot.label.text, "25% \u{00B7} 40%")
+    }
+
+    func testMuseCodeLabelIsFiveHourThenWeekly() {
+        let built = build(
+            config: makeConfig(providers: [.museCode], menuBar: .museCode),
+            answer: answer([
+                login(
+                    provider: "muse", id: "muse", piLogins: ["muse-sdk"], plan: "Everyday Usage",
+                    windows: [
+                        window("five_hour", fraction: 0.25, resetsAt: now.addingTimeInterval(3 * 3600)),
+                        window("weekly", fraction: 0.40, resetsAt: now.addingTimeInterval(6 * 86400)),
+                    ])
+            ])
+        )
+
+        XCTAssertEqual(built.snapshot.label.text, "25% \u{00B7} 40%")
+    }
+
+    func testCodexLabelIsTheFirstSeatsFiveHourThenWeekly() {
+        let built = build(
+            config: makeConfig(providers: [.codex], menuBar: .codex),
+            answer: answer([
+                codexLogin(
+                    email: "a-seat@example.com", login: "codex-a",
+                    windows: [
+                        window("five_hour", fraction: 0.25, resetsAt: now.addingTimeInterval(3 * 3600)),
+                        window("weekly", fraction: 0.40, resetsAt: now.addingTimeInterval(6 * 86400)),
+                    ])
+            ])
+        )
+
+        XCTAssertEqual(built.snapshot.label.text, "25% \u{00B7} 40%")
+    }
+
     // MARK: - Sections in config order
 
     func testEverySignedInAccountIsAMetersSectionInConfigOrderWithStableIds() throws {
-        let poll = Poll(
-            claude: .success(claudeUsage(fiveHour: 0.12, weekly: 0.40)),
-            openCodeGo: .success(SubscriptionUsage(
-                name: "OpenCode Go", plan: nil,
-                windows: [UsageWindow(id: "rolling", label: "5 Hour", usedFraction: 0.04, resetsAt: nil)]
-            )),
-            openRouter: [LoginPoll(login: "openrouter", result: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 3.37)))],
-            codexSeats: [
-                SeatPoll(email: "b-seat@example.com", login: "codex-b", result: .success(codexUsage(email: "b-seat@example.com"))),
-                SeatPoll(email: "a-seat@example.com", login: "openai-codex", result: .success(codexUsage(email: "a-seat@example.com"))),
-            ]
-        )
         let built = build(
             config: makeConfig(providers: [.openRouter, .codex, .openCodeGo, .claude]),
-            poll: poll
+            answer: answer([
+                claudeLogin(fiveHour: 0.12, weekly: 0.40),
+                login(
+                    provider: "opencode-go", id: "opencode-go", piLogins: ["opencode-go"],
+                    windows: [window("five_hour", fraction: 0.04)]),
+                openRouterLogin("openrouter", totalCredits: 20, totalUsage: 3.37),
+                codexLogin(email: "b-seat@example.com", login: "codex-b"),
+                codexLogin(email: "a-seat@example.com", login: "openai-codex"),
+            ])
         )
 
         let meters = metersSections(built.snapshot)
@@ -104,7 +146,7 @@ final class SnapshotBuilderTests: XCTestCase {
         XCTAssertEqual(meters.map(\.subtitle), ["credits", "a-seat@example.com", "b-seat@example.com", nil, "Max"])
     }
 
-    func testClaudeWindowIdsAreTheWindowKeysWithSevenDayShownAsWeekly() throws {
+    func testClaudeWindowIdsAreTheReaderWindowIds() throws {
         XCTAssertEqual(try claudeMeterItems().map(\.id), ["five_hour", "weekly", "seven_day_opus"])
     }
 
@@ -141,23 +183,19 @@ final class SnapshotBuilderTests: XCTestCase {
     }
 
     func testFiveHourItemIdIsFiveHourForClaudeOpenCodeGoAndACodexSeat() throws {
-        let poll = Poll(
-            claude: .success(claudeUsage(fiveHour: 0.12)),
-            openCodeGo: .success(SubscriptionUsage(
-                name: "OpenCode Go", plan: nil,
-                windows: [
-                    UsageWindow(id: "rolling", label: "5 Hour", usedFraction: 0.04, resetsAt: nil),
-                    UsageWindow(id: "weekly", label: "Weekly", usedFraction: 0.18, resetsAt: nil),
-                    UsageWindow(id: "monthly", label: "Monthly", usedFraction: 0.72, resetsAt: nil),
-                ]
-            )),
-            codexSeats: [
-                SeatPoll(email: "a-seat@example.com", login: "codex-a", result: .success(codexUsage(email: "a-seat@example.com"))),
-            ]
-        )
         let built = build(
             config: makeConfig(providers: [.claude, .openCodeGo, .codex]),
-            poll: poll
+            answer: answer([
+                claudeLogin(fiveHour: 0.12),
+                login(
+                    provider: "opencode-go", id: "opencode-go", piLogins: ["opencode-go"],
+                    windows: [
+                        window("five_hour", fraction: 0.04),
+                        window("weekly", fraction: 0.18),
+                        window("monthly", fraction: 0.72),
+                    ]),
+                codexLogin(email: "a-seat@example.com", login: "codex-a"),
+            ])
         )
 
         let meters = metersSections(built.snapshot)
@@ -170,17 +208,14 @@ final class SnapshotBuilderTests: XCTestCase {
     }
 
     func testPiProvidersNameThePiLoginsEachAccountCovers() throws {
-        let poll = Poll(
-            claude: .success(claudeUsage(fiveHour: 0.12)),
-            openCodeGo: .success(SubscriptionUsage(name: "OpenCode Go", plan: nil, windows: [])),
-            openRouter: [LoginPoll(login: "openrouter", result: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 3.37)))],
-            codexSeats: [
-                SeatPoll(email: "a-seat@example.com", login: "codex-a", result: .success(codexUsage(email: "a-seat@example.com"))),
-            ]
-        )
         let built = build(
             config: makeConfig(providers: [.claude, .openCodeGo, .codex, .openRouter]),
-            poll: poll
+            answer: answer([
+                claudeLogin(fiveHour: 0.12),
+                login(provider: "opencode-go", id: "opencode-go", piLogins: ["opencode-go"], windows: []),
+                openRouterLogin("openrouter", totalCredits: 20, totalUsage: 3.37),
+                codexLogin(email: "a-seat@example.com", login: "codex-a"),
+            ])
         )
 
         let sections = try encodedSections(built)
@@ -193,27 +228,24 @@ final class SnapshotBuilderTests: XCTestCase {
     // MARK: - Missing sign-ins, failures, resumable details
 
     func testMissingOrExpiredSignInHasNoSection() {
-        let poll = Poll(
-            claude: nil,
-            openCodeGo: nil,
-            codexSeats: [
-                SeatPoll(email: "gone-seat@example.com", login: "codex-gone", result: nil),
-            ]
-        )
+        // No Claude, OpenCode Go or OpenRouter login is in the answer at
+        // all, and the one Codex login reads as signed out with no
+        // numbers: none of them has a card.
         let built = build(
             config: makeConfig(providers: [.claude, .openCodeGo, .codex, .openRouter]),
-            poll: poll
+            answer: answer([
+                codexLogin(email: "gone-seat@example.com", login: "codex-gone", windows: [], state: "signed-out")
+            ])
         )
 
         XCTAssertTrue(built.snapshot.sections.isEmpty)
     }
 
-    func testAnotherFailureIsARedNoticeNamingTheAccountAndThePlainError() throws {
-        let poll = Poll(
-            claude: .failure(UsageError.http(500, "Claude usage")),
-            openCodeGo: nil, codexSeats: []
+    func testAFailedCheckIsARedNoticeWithTheReadersReason() throws {
+        let built = build(
+            config: makeConfig(providers: [.claude]),
+            answer: answer([claudeLogin(state: "failed", reason: "Claude usage returned HTTP 500", windows: [])])
         )
-        let built = build(config: makeConfig(providers: [.claude]), poll: poll)
 
         let notice = try XCTUnwrap(
             noticeSections(built.snapshot).first, "expected a notice section"
@@ -222,28 +254,6 @@ final class SnapshotBuilderTests: XCTestCase {
         XCTAssertEqual(notice.title, "Claude")
         XCTAssertEqual(notice.color, .red)
         XCTAssertEqual(notice.text, "Claude usage returned HTTP 500")
-    }
-
-    func testClaudeFirstFailureAfterStartupIsARedNoticeInTheSnapshotNotAMissingSection() throws {
-        let kept = Claude.keepingLastGood(
-            nil, after: .failure(UsageError.http(429, "Claude usage"))
-        )
-        let built = build(config: makeConfig(providers: [.claude]), poll: Poll(claude: kept))
-
-        let notice = try XCTUnwrap(
-            noticeSections(built.snapshot).first, "expected a notice section"
-        )
-        XCTAssertEqual(notice.id, "claude")
-        XCTAssertEqual(notice.title, "Claude")
-        XCTAssertEqual(notice.color, .red)
-        XCTAssertEqual(notice.text, "Claude usage returned HTTP 429")
-    }
-
-    func testClaudeWithNoPreviousResultAndNoPollHasNoSectionInTheSnapshot() {
-        let kept = Claude.keepingLastGood(nil, after: nil)
-        let built = build(config: makeConfig(providers: [.claude]), poll: Poll(claude: kept))
-
-        XCTAssertTrue(built.snapshot.sections.isEmpty)
     }
 
     func testBankedResetsFollowTheCodexMetersAsTheirOwnSection() {
@@ -280,13 +290,14 @@ final class SnapshotBuilderTests: XCTestCase {
     }
 
     func testSubscriptionNoteSurvivesDecodeAsAnOrangeNoticeRightAfterTheMeters() throws {
-        var codex = codexUsage(email: "a-seat@example.com")
-        codex.note = "Your workspace is out of credits. Add credits to continue using Codex."
-        let poll = Poll(
-            claude: nil, openCodeGo: nil,
-            codexSeats: [SeatPoll(email: "a-seat@example.com", login: "codex-a", result: .success(codex))]
+        let built = build(
+            config: makeConfig(providers: [.codex]),
+            answer: answer([
+                codexLogin(
+                    email: "a-seat@example.com", login: "codex-a",
+                    note: "Your workspace is out of credits. Add credits to continue using Codex.")
+            ])
         )
-        let built = build(config: makeConfig(providers: [.codex]), poll: poll)
 
         // Read back through bar-kit's own decoder, so a note written where
         // that decoder cannot carry it fails here instead of vanishing.
@@ -312,13 +323,14 @@ final class SnapshotBuilderTests: XCTestCase {
     }
 
     func testSubscriptionNoteIsStillShownForASeatWithNoWindows() throws {
-        var codex = SubscriptionUsage(name: "Codex", plan: "a-seat@example.com", windows: [])
-        codex.note = "Your workspace is out of credits. Add credits to continue using Codex."
-        let poll = Poll(
-            claude: nil, openCodeGo: nil,
-            codexSeats: [SeatPoll(email: "a-seat@example.com", login: "codex-a", result: .success(codex))]
+        let built = build(
+            config: makeConfig(providers: [.codex]),
+            answer: answer([
+                codexLogin(
+                    email: "a-seat@example.com", login: "codex-a", windows: [],
+                    note: "Your workspace is out of credits. Add credits to continue using Codex.")
+            ])
         )
-        let built = build(config: makeConfig(providers: [.codex]), poll: poll)
 
         let decoded = try Snapshot.decode(try built.encodedData())
         let notices = decoded.sections.compactMap { section -> NoticeSection? in
@@ -333,11 +345,10 @@ final class SnapshotBuilderTests: XCTestCase {
     }
 
     func testSignedInAccountWithNoWindowsShowsNoRateLimitWindowsReported() throws {
-        let poll = Poll(
-            claude: .success(SubscriptionUsage(name: "Claude", plan: "Max", windows: [])),
-            openCodeGo: nil, codexSeats: []
+        let built = build(
+            config: makeConfig(providers: [.claude]),
+            answer: answer([claudeLogin(windows: [])])
         )
-        let built = build(config: makeConfig(providers: [.claude]), poll: poll)
 
         let decoded = try Snapshot.decode(try built.encodedData())
         guard decoded.sections.count == 2 else {
@@ -358,12 +369,10 @@ final class SnapshotBuilderTests: XCTestCase {
     }
 
     func testOpenRouterBalanceMeterShowsDollarsLeftAndNoReset() throws {
-        let poll = Poll(
-            claude: nil, openCodeGo: nil,
-            openRouter: [LoginPoll(login: "openrouter", result: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 3.37)))],
-            codexSeats: []
+        let built = build(
+            config: makeConfig(providers: [.openRouter]),
+            answer: answer([openRouterLogin("openrouter", totalCredits: 20, totalUsage: 3.37)])
         )
-        let built = build(config: makeConfig(providers: [.openRouter]), poll: poll)
 
         let section = try XCTUnwrap(metersSections(built.snapshot).first)
         XCTAssertEqual(section.id, "openrouter")
@@ -381,7 +390,7 @@ final class SnapshotBuilderTests: XCTestCase {
     func testTwoOpenRouterLoginsAreTwoCreditSectionsNamedForTheirPiLogins() throws {
         let built = build(
             config: makeConfig(providers: [.openRouter]),
-            poll: twoOpenRouterLogins
+            answer: answer(twoOpenRouterLogins)
         )
 
         XCTAssertEqual(metersSections(built.snapshot).map(\.id), ["openrouter", "orfree"])
@@ -390,7 +399,7 @@ final class SnapshotBuilderTests: XCTestCase {
     func testTwoOpenRouterLoginsAreTitledWithTheirPiLogins() throws {
         let built = build(
             config: makeConfig(providers: [.openRouter]),
-            poll: twoOpenRouterLogins
+            answer: answer(twoOpenRouterLogins)
         )
 
         XCTAssertEqual(
@@ -402,7 +411,7 @@ final class SnapshotBuilderTests: XCTestCase {
     func testTwoOpenRouterLoginsNameTheirPiLoginsAsPiProviders() throws {
         let built = build(
             config: makeConfig(providers: [.openRouter]),
-            poll: twoOpenRouterLogins
+            answer: answer(twoOpenRouterLogins)
         )
 
         let sections = try encodedSections(built)
@@ -410,26 +419,26 @@ final class SnapshotBuilderTests: XCTestCase {
         XCTAssertEqual(sections["orfree"]?["piProviders"] as? [String], ["orfree"])
     }
 
-    func testARefusedOpenRouterLoginShowsNoCardWhileTheOtherShows() throws {
-        // A refused key arrives as a nil result: `Poller.capture` hides
-        // HTTP 401 and 403 for every login.
+    func testASignedOutOpenRouterLoginShowsNoCardWhileTheOtherShows() throws {
+        // The reader calls the first login signed out and it kept no
+        // balance with a reset ahead, so it has no card; the other shows.
         let built = build(
             config: makeConfig(providers: [.openRouter]),
-            poll: Poll(openRouter: [
-                LoginPoll(login: "openrouter", result: nil),
-                LoginPoll(login: "orfree", result: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 4))),
+            answer: answer([
+                openRouterLogin("openrouter", state: "signed-out"),
+                openRouterLogin("orfree", totalCredits: 20, totalUsage: 4),
             ])
         )
 
         XCTAssertEqual(metersSections(built.snapshot).map(\.id), ["orfree"])
     }
 
-    func testARefusedLoginDoesNotCountForTheTitleRule() throws {
+    func testASignedOutLoginDoesNotCountForTheTitleRule() throws {
         let built = build(
             config: makeConfig(providers: [.openRouter]),
-            poll: Poll(openRouter: [
-                LoginPoll(login: "openrouter", result: nil),
-                LoginPoll(login: "orfree", result: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 4))),
+            answer: answer([
+                openRouterLogin("openrouter", state: "signed-out"),
+                openRouterLogin("orfree", totalCredits: 20, totalUsage: 4),
             ])
         )
 
@@ -439,21 +448,21 @@ final class SnapshotBuilderTests: XCTestCase {
     func testTheLabelReadsTheFirstShowingOpenRouterLoginInCardOrder() {
         let built = build(
             config: makeConfig(providers: [.openRouter], menuBar: .openRouter),
-            poll: Poll(openRouter: [
-                LoginPoll(login: "openrouter", result: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 10))),
-                LoginPoll(login: "orfree", result: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 4))),
+            answer: answer([
+                openRouterLogin("openrouter", totalCredits: 20, totalUsage: 10),
+                openRouterLogin("orfree", totalCredits: 20, totalUsage: 4),
             ])
         )
 
         XCTAssertEqual(built.snapshot.label.text, "50%")
     }
 
-    func testTheLabelSkipsARefusedOpenRouterLogin() {
+    func testTheLabelSkipsASignedOutOpenRouterLogin() {
         let built = build(
             config: makeConfig(providers: [.openRouter], menuBar: .openRouter),
-            poll: Poll(openRouter: [
-                LoginPoll(login: "openrouter", result: nil),
-                LoginPoll(login: "orfree", result: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 4))),
+            answer: answer([
+                openRouterLogin("openrouter", state: "signed-out"),
+                openRouterLogin("orfree", totalCredits: 20, totalUsage: 4),
             ])
         )
 
@@ -468,11 +477,10 @@ final class SnapshotBuilderTests: XCTestCase {
                 Config.Link(title: "OpenAI status", url: URL(string: "https://status.openai.com")!),
             ]
         )
-        let poll = Poll(
-            claude: .success(claudeUsage(fiveHour: 0.12)),
-            openCodeGo: nil, codexSeats: []
+        let built = build(
+            config: config,
+            answer: answer([claudeLogin(fiveHour: 0.12)])
         )
-        let built = build(config: config, poll: poll)
 
         let last = try XCTUnwrap(built.snapshot.sections.last)
         guard case .links(let links) = last else {
@@ -490,7 +498,7 @@ final class SnapshotBuilderTests: XCTestCase {
     func testATokenHarborLoginIsAMetersSectionNamedForItsPiLogin() throws {
         let built = build(
             config: makeConfig(providers: [.tokenHarbor]),
-            poll: Poll(tokenHarbor: [LoginPoll(login: "tokenharbor", result: .success(tokenHarborUsage()))])
+            answer: answer([tokenHarborLogin("tokenharbor")])
         )
 
         let section = try XCTUnwrap(metersSections(built.snapshot).first)
@@ -502,7 +510,7 @@ final class SnapshotBuilderTests: XCTestCase {
     func testATokenHarborLoginNamesItsPiLoginAsPiProviders() throws {
         let built = build(
             config: makeConfig(providers: [.tokenHarbor]),
-            poll: Poll(tokenHarbor: [LoginPoll(login: "tokenharbor", result: .success(tokenHarborUsage()))])
+            answer: answer([tokenHarborLogin("tokenharbor")])
         )
 
         let sections = try encodedSections(built)
@@ -512,7 +520,7 @@ final class SnapshotBuilderTests: XCTestCase {
     func testATokenHarborLoginHasOneWeeklyItemResettingAtItsResetTime() throws {
         let built = build(
             config: makeConfig(providers: [.tokenHarbor]),
-            poll: Poll(tokenHarbor: [LoginPoll(login: "tokenharbor", result: .success(tokenHarborUsage()))])
+            answer: answer([tokenHarborLogin("tokenharbor")])
         )
 
         let item = try XCTUnwrap(try XCTUnwrap(metersSections(built.snapshot).first).items.first)
@@ -520,19 +528,19 @@ final class SnapshotBuilderTests: XCTestCase {
         XCTAssertEqual(item.resetsAt, now.addingTimeInterval(6 * 86400))
     }
 
-    func testARefusedTokenHarborKeyShowsNoSection() {
-        // A refused key arrives as a nil result: `Poller.capture` hides
-        // HTTP 401 and 403 for every provider.
+    func testASignedOutTokenHarborKeyShowsNoSection() {
+        // The reader calls the login signed out with no window whose
+        // reset is ahead, so it has no card.
         let built = build(
             config: makeConfig(providers: [.tokenHarbor]),
-            poll: Poll(tokenHarbor: [LoginPoll(login: "tokenharbor", result: nil)])
+            answer: answer([tokenHarborLogin("tokenharbor", state: "signed-out", windows: [])])
         )
 
         XCTAssertTrue(built.snapshot.sections.isEmpty)
     }
 
     func testNoTokenHarborLoginShowsNoSection() {
-        let built = build(config: makeConfig(providers: [.tokenHarbor]), poll: Poll())
+        let built = build(config: makeConfig(providers: [.tokenHarbor]), answer: emptyAnswer())
 
         XCTAssertTrue(built.snapshot.sections.isEmpty)
     }
@@ -540,7 +548,7 @@ final class SnapshotBuilderTests: XCTestCase {
     func testTwoTokenHarborLoginsAreTwoSectionsNamedForTheirPiLogins() throws {
         let built = build(
             config: makeConfig(providers: [.tokenHarbor]),
-            poll: twoTokenHarborLogins
+            answer: answer(twoTokenHarborLogins)
         )
 
         XCTAssertEqual(metersSections(built.snapshot).map(\.id), ["harbor-two", "tokenharbor"])
@@ -549,7 +557,7 @@ final class SnapshotBuilderTests: XCTestCase {
     func testTwoTokenHarborLoginsAreTitledWithTheirPiLogins() throws {
         let built = build(
             config: makeConfig(providers: [.tokenHarbor]),
-            poll: twoTokenHarborLogins
+            answer: answer(twoTokenHarborLogins)
         )
 
         XCTAssertEqual(
@@ -561,7 +569,7 @@ final class SnapshotBuilderTests: XCTestCase {
     func testTwoTokenHarborLoginsNameTheirPiLoginsAsPiProviders() throws {
         let built = build(
             config: makeConfig(providers: [.tokenHarbor]),
-            poll: twoTokenHarborLogins
+            answer: answer(twoTokenHarborLogins)
         )
 
         let sections = try encodedSections(built)
@@ -572,18 +580,18 @@ final class SnapshotBuilderTests: XCTestCase {
     func testTwoTokenHarborLoginsEachHaveOneWeeklyItem() throws {
         let built = build(
             config: makeConfig(providers: [.tokenHarbor]),
-            poll: twoTokenHarborLogins
+            answer: answer(twoTokenHarborLogins)
         )
 
         XCTAssertEqual(metersSections(built.snapshot).map { $0.items.map(\.id) }, [["weekly"], ["weekly"]])
     }
 
-    func testARefusedTokenHarborLoginDoesNotCountForTheTitleRule() throws {
+    func testASignedOutTokenHarborLoginDoesNotCountForTheTitleRule() throws {
         let built = build(
             config: makeConfig(providers: [.tokenHarbor]),
-            poll: Poll(tokenHarbor: [
-                LoginPoll(login: "harbor-two", result: nil),
-                LoginPoll(login: "tokenharbor", result: .success(tokenHarborUsage())),
+            answer: answer([
+                tokenHarborLogin("harbor-two", state: "signed-out", windows: []),
+                tokenHarborLogin("tokenharbor"),
             ])
         )
 
@@ -703,28 +711,17 @@ final class SnapshotBuilderTests: XCTestCase {
 
     // MARK: - Encoding contract
 
-    func testEncodedSnapshotDecodesWithBarKitTypesAndContainsNoTestCredential() throws {
-        // The JWT payload carries a-seat@example.com; the token and account
-        // id are the secrets a builder given these logins must never print.
-        let jwt = "e30.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL3Byb2ZpbGUiOnsiZW1haWwiOiJhLXNlYXRAZXhhbXBsZS5jb20ifX0.sig"
-        let auth: [String: [String: Any]] = [
-            "codex-a": ["type": "oauth", "access": jwt, "accountId": "acct-secret-123", "expires": 1_900_000_000_000.0],
-        ]
-        let seat = try XCTUnwrap(Codex.seats(fromPiAuth: auth).first)
-        let poll = Poll(
-            claude: .success(claudeUsage(fiveHour: 0.12, weekly: 0.40)),
-            openCodeGo: nil,
-            codexSeats: [SeatPoll(email: seat.email, login: seat.login, result: .success(codexUsage(email: seat.email)))]
+    func testEncodedSnapshotDecodesWithBarKitTypes() throws {
+        let built = build(
+            config: makeConfig(providers: [.claude, .codex]),
+            answer: answer([
+                claudeLogin(fiveHour: 0.12, weekly: 0.40),
+                codexLogin(email: "a-seat@example.com", login: "codex-a"),
+            ])
         )
-        let built = build(config: makeConfig(providers: [.claude, .codex]), poll: poll)
 
-        let data = try built.encodedData()
-        let decoded = try Snapshot.decode(data)
+        let decoded = try Snapshot.decode(try built.encodedData())
         XCTAssertEqual(decoded, built.snapshot)
-        let text = String(decoding: data, as: UTF8.self)
-        XCTAssertFalse(text.contains(jwt))
-        XCTAssertFalse(text.contains("acct-secret-123"))
-        XCTAssertFalse(text.contains("sk-ant-secret"))
     }
 
     // MARK: - Fixtures
@@ -732,17 +729,15 @@ final class SnapshotBuilderTests: XCTestCase {
     /// A Claude account with three windows, the first two resetting at the
     /// times the tests expect, as the Claude meters section builds them.
     private func claudeMeterItems() throws -> [MeterItem] {
-        let claude = SubscriptionUsage(
-            name: "Claude", plan: "Max",
-            windows: [
-                UsageWindow(id: "five_hour", label: "5 Hour", usedFraction: 0.12, resetsAt: now.addingTimeInterval(3 * 3600)),
-                UsageWindow(id: "seven_day", label: "Weekly", usedFraction: 0.40, resetsAt: now.addingTimeInterval(6 * 86400)),
-                UsageWindow(id: "seven_day_opus", label: "Weekly Opus", usedFraction: 0.90, resetsAt: now.addingTimeInterval(6 * 86400)),
-            ]
-        )
         let built = build(
             config: makeConfig(providers: [.claude]),
-            poll: Poll(claude: .success(claude), openCodeGo: nil, codexSeats: [])
+            answer: answer([
+                claudeLogin(windows: [
+                    window("five_hour", fraction: 0.12, resetsAt: now.addingTimeInterval(3 * 3600)),
+                    window("weekly", fraction: 0.40, resetsAt: now.addingTimeInterval(6 * 86400)),
+                    window("seven_day_opus", fraction: 0.90, resetsAt: now.addingTimeInterval(6 * 86400)),
+                ])
+            ])
         )
         return try XCTUnwrap(metersSections(built.snapshot).first).items
     }
@@ -750,16 +745,16 @@ final class SnapshotBuilderTests: XCTestCase {
     /// A Codex seat with two banked resets, one expiring in three hours and
     /// one in ten days.
     private func bankedResetsSnapshot() -> UsageSnapshot {
-        var codex = codexUsage(email: "a-seat@example.com")
-        codex.resetCredits = [
-            ResetCredit(title: "Full reset (Weekly + 5 hr)", expiresAt: now.addingTimeInterval(3 * 3600)),
-            ResetCredit(title: "Full reset (Weekly + 5 hr)", expiresAt: now.addingTimeInterval(10 * 86400)),
-        ]
-        let poll = Poll(
-            claude: nil, openCodeGo: nil,
-            codexSeats: [SeatPoll(email: "a-seat@example.com", login: "codex-a", result: .success(codex))]
-        )
-        return build(config: makeConfig(providers: [.codex]), poll: poll)
+        build(
+            config: makeConfig(providers: [.codex]),
+            answer: answer([
+                codexLogin(
+                    email: "a-seat@example.com", login: "codex-a",
+                    resetCredits: [
+                        ResetCredit(title: "Full reset (Weekly + 5 hr)", expiresAt: now.addingTimeInterval(3 * 3600)),
+                        ResetCredit(title: "Full reset (Weekly + 5 hr)", expiresAt: now.addingTimeInterval(10 * 86400)),
+                    ])
+            ]))
     }
 
     /// The figures section holding the banked resets, after the Codex meters.
@@ -771,12 +766,126 @@ final class SnapshotBuilderTests: XCTestCase {
         return try XCTUnwrap(figures.first, "a figures section follows the Codex meters")
     }
 
-    private func build(config: Config, poll: Poll) -> UsageSnapshot {
-        SnapshotBuilder.build(config: config, poll: poll, now: now)
-    }
-
     private func build(config: Config, answer: PiChainsAnswer, now: Date? = nil) -> UsageSnapshot {
         SnapshotBuilder.build(config: config, answer: answer, readerError: nil, now: now ?? self.now)
+    }
+
+    private func emptyAnswer() -> PiChainsAnswer {
+        PiChainsAnswer(checkedAt: now, logins: [])
+    }
+
+    private func answer(_ logins: [PiChainsAnswer.Login]) -> PiChainsAnswer {
+        PiChainsAnswer(checkedAt: now, logins: logins)
+    }
+
+    /// One login in a reader answer, good unless `state` says otherwise.
+    private func login(
+        provider: String, id: String, piLogins: [String],
+        plan: String? = nil, accountName: String? = nil,
+        windows: [PiChainsAnswer.Window], balance: PiChainsAnswer.Balance? = nil,
+        state: String = "good", reason: String? = nil,
+        resetCredits: [ResetCredit] = [], note: String? = nil
+    ) -> PiChainsAnswer.Login {
+        PiChainsAnswer.Login(
+            id: id, provider: provider, piLogins: piLogins,
+            plan: plan, accountName: accountName,
+            windows: windows, balance: balance,
+            check: PiChainsAnswer.Check(state: state, checkedAt: now, reason: reason),
+            resetCredits: resetCredits, note: note)
+    }
+
+    private func window(
+        _ id: String, fraction: Double, resetsAt: Date? = nil, checkedAt: Date? = nil
+    ) -> PiChainsAnswer.Window {
+        PiChainsAnswer.Window(id: id, usedFraction: fraction, resetsAt: resetsAt, checkedAt: checkedAt)
+    }
+
+    /// A Claude login with the given windows present, at the given
+    /// fractions; a nil fraction leaves its window out.
+    private func claudeLogin(fiveHour: Double? = nil, weekly: Double? = nil) -> PiChainsAnswer.Login {
+        var windows: [PiChainsAnswer.Window] = []
+        if let fiveHour {
+            windows.append(window("five_hour", fraction: fiveHour))
+        }
+        if let weekly {
+            windows.append(window("weekly", fraction: weekly))
+        }
+        return claudeLogin(windows: windows)
+    }
+
+    private func claudeLogin(
+        state: String = "good", reason: String? = nil, windows: [PiChainsAnswer.Window]
+    ) -> PiChainsAnswer.Login {
+        login(
+            provider: "claude", id: "claude", piLogins: ["anthropic", "claude-bridge"],
+            plan: "max", windows: windows, state: state, reason: reason)
+    }
+
+    /// A Codex seat login: its email is the account name the reader
+    /// reports, its pi login names the section, and by default it has
+    /// the two windows with the fractions the tests expect.
+    private func codexLogin(
+        email: String, login piLogin: String,
+        windows: [PiChainsAnswer.Window] = [
+            PiChainsAnswer.Window(id: "five_hour", usedFraction: 0.62, resetsAt: nil, checkedAt: nil),
+            PiChainsAnswer.Window(id: "weekly", usedFraction: 0.31, resetsAt: nil, checkedAt: nil),
+        ],
+        state: String = "good", reason: String? = nil,
+        resetCredits: [ResetCredit] = [], note: String? = nil
+    ) -> PiChainsAnswer.Login {
+        login(
+            provider: "codex", id: "codex:\(piLogin)", piLogins: [piLogin],
+            accountName: email, windows: windows,
+            state: state, reason: reason, resetCredits: resetCredits, note: note)
+    }
+
+    /// An OpenRouter login named by its pi login, with a balance when
+    /// credits are given and none when they are not.
+    private func openRouterLogin(
+        _ piLogin: String, totalCredits: Double? = nil, totalUsage: Double? = nil,
+        state: String = "good", reason: String? = nil
+    ) -> PiChainsAnswer.Login {
+        let balance: PiChainsAnswer.Balance?
+        if let totalCredits, let totalUsage {
+            balance = PiChainsAnswer.Balance(
+                remaining: totalCredits - totalUsage, totalCredits: totalCredits,
+                totalUsage: totalUsage, checkedAt: nil)
+        } else {
+            balance = nil
+        }
+        return login(
+            provider: "openrouter", id: "openrouter:\(piLogin)", piLogins: [piLogin],
+            windows: [], balance: balance, state: state, reason: reason)
+    }
+
+    /// A Token Harbor login named by its pi login, with the Pass's one
+    /// weekly window unless other windows are given.
+    private func tokenHarborLogin(
+        _ piLogin: String, state: String = "good", reason: String? = nil,
+        windows: [PiChainsAnswer.Window]? = nil
+    ) -> PiChainsAnswer.Login {
+        login(
+            provider: "tokenharbor", id: "tokenharbor:\(piLogin)", piLogins: [piLogin],
+            plan: "Agent Pass",
+            windows: windows ?? [window("weekly", fraction: 0.16, resetsAt: now.addingTimeInterval(6 * 86400))],
+            state: state, reason: reason)
+    }
+
+    /// Two OpenRouter logins with credits, in card order: the established
+    /// `openrouter` login and a second `orfree` one.
+    private var twoOpenRouterLogins: [PiChainsAnswer.Login] {
+        [
+            openRouterLogin("openrouter", totalCredits: 20, totalUsage: 3.37),
+            openRouterLogin("orfree", totalCredits: 10, totalUsage: 1),
+        ]
+    }
+
+    /// Two Token Harbor logins with the Pass's answer, in pi-name order.
+    private var twoTokenHarborLogins: [PiChainsAnswer.Login] {
+        [
+            tokenHarborLogin("harbor-two"),
+            tokenHarborLogin("tokenharbor"),
+        ]
     }
 
     /// A Claude login whose five-hour number was obtained at
@@ -806,13 +915,7 @@ final class SnapshotBuilderTests: XCTestCase {
                 window("weekly", fraction: 0.47, resetsAt: now.addingTimeInterval(86400), checkedAt: now.addingTimeInterval(-480)),
             ],
             balance: nil,
-            check: PiChainsAnswer.Check(state: "signed-out", checkedAt: now, reason: "agy is not signed in"))
-    }
-
-    private func window(
-        _ id: String, fraction: Double, resetsAt: Date?, checkedAt: Date
-    ) -> PiChainsAnswer.Window {
-        PiChainsAnswer.Window(id: id, usedFraction: fraction, resetsAt: resetsAt, checkedAt: checkedAt)
+            check: PiChainsAnswer.Check(state: "signed-out", checkedAt: now, reason: "not signed in"))
     }
 
     private func makeConfig(
@@ -824,59 +927,6 @@ final class SnapshotBuilderTests: XCTestCase {
             providers: providers, hidden: hidden, menuBar: menuBar,
             piAuthFile: URL(fileURLWithPath: "/nonexistent/auth.json"),
             refreshSeconds: refreshSeconds, links: links
-        )
-    }
-
-    private func emptyPoll() -> Poll {
-        Poll(claude: nil, openCodeGo: nil, codexSeats: [])
-    }
-
-    private func claudeUsage(fiveHour: Double? = nil, weekly: Double? = nil) -> SubscriptionUsage {
-        var windows: [UsageWindow] = []
-        if let fiveHour {
-            windows.append(UsageWindow(id: "five_hour", label: "5 Hour", usedFraction: fiveHour, resetsAt: nil))
-        }
-        if let weekly {
-            windows.append(UsageWindow(id: "seven_day", label: "Weekly", usedFraction: weekly, resetsAt: nil))
-        }
-        return SubscriptionUsage(name: "Claude", plan: "Max", windows: windows)
-    }
-
-    private func tokenHarborUsage() -> SubscriptionUsage {
-        SubscriptionUsage(
-            name: "Token Harbor", plan: "Agent Pass",
-            windows: [
-                UsageWindow(
-                    id: "weekly", label: "Weekly", usedFraction: 0.16,
-                    resetsAt: now.addingTimeInterval(6 * 86400)),
-            ]
-        )
-    }
-
-    /// Two OpenRouter logins with credits, in card order: the established
-    /// `openrouter` login and a second `orfree` one.
-    private var twoOpenRouterLogins: Poll {
-        Poll(openRouter: [
-            LoginPoll(login: "openrouter", result: .success(OpenRouter.Credits(totalCredits: 20, totalUsage: 3.37))),
-            LoginPoll(login: "orfree", result: .success(OpenRouter.Credits(totalCredits: 10, totalUsage: 1))),
-        ])
-    }
-
-    /// Two Token Harbor logins with the Pass's answer, in pi-name order.
-    private var twoTokenHarborLogins: Poll {
-        Poll(tokenHarbor: [
-            LoginPoll(login: "harbor-two", result: .success(tokenHarborUsage())),
-            LoginPoll(login: "tokenharbor", result: .success(tokenHarborUsage())),
-        ])
-    }
-
-    private func codexUsage(email: String) -> SubscriptionUsage {
-        SubscriptionUsage(
-            name: "Codex", plan: email,
-            windows: [
-                UsageWindow(id: "openai-codex:primary_window", label: "5 Hour", usedFraction: 0.62, resetsAt: nil),
-                UsageWindow(id: "openai-codex:secondary_window", label: "Weekly", usedFraction: 0.31, resetsAt: nil),
-            ]
         )
     }
 
@@ -908,4 +958,3 @@ final class SnapshotBuilderTests: XCTestCase {
         })
     }
 }
-

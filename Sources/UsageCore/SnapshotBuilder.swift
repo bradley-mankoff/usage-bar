@@ -78,13 +78,6 @@ public enum SnapshotBuilder {
         build(config: config, answer: answer, readerError: readerError, now: now, firstFetchDone: true)
     }
 
-    /// The Snapshot drawn from an old poll, as the builder tests that
-    /// still build from polls use it. The poll becomes the answer it
-    /// would have been, and the same drawing follows.
-    public static func build(config: Config, poll: Poll, now: Date) -> UsageSnapshot {
-        build(config: config, answer: Self.answer(from: poll), readerError: nil, now: now, firstFetchDone: true)
-    }
-
     /// The Snapshot before the first ask has answered: the same
     /// sections an empty answer builds (the configured links, and no
     /// account yet), but its label is the ellipsis the menu bar showed
@@ -93,7 +86,7 @@ public enum SnapshotBuilder {
     /// bar-kit's label view draws nothing while the model holds no
     /// Snapshot at all — a blank menu bar item cannot be clicked, so
     /// Quit would be unreachable until the first refresh finished.
-    public static func buildBeforeFirstPoll(config: Config, now: Date) -> UsageSnapshot {
+    public static func buildBeforeFirstAsk(config: Config, now: Date) -> UsageSnapshot {
         build(config: config, answer: nil, readerError: nil, now: now, firstFetchDone: false)
     }
 
@@ -192,7 +185,7 @@ public enum SnapshotBuilder {
                 case .show where provider == .openRouter:
                     let items = login.balance.map { balance -> [MeterItem] in
                         [MeterItem(
-                            id: OpenRouter.balanceWindowID, name: "Balance",
+                            id: Config.Provider.balanceWindowID, name: "Balance",
                             fraction: balance.usedFraction,
                             value: SnapshotValue(
                                 text: "$\(dollarText(balance.remaining)) left of $\(dollarText(balance.totalCredits))",
@@ -388,7 +381,7 @@ public enum SnapshotBuilder {
     ) -> [UsageWindow]? {
         if provider == .openRouter {
             return login.balance?.usedFraction.map {
-                [UsageWindow(id: OpenRouter.balanceWindowID, label: "Balance", usedFraction: $0, resetsAt: nil)]
+                [UsageWindow(id: Config.Provider.balanceWindowID, label: "Balance", usedFraction: $0, resetsAt: nil)]
             }
         }
         return login.windows.map {
@@ -407,102 +400,6 @@ public enum SnapshotBuilder {
         case "seven_day_sonnet": return "Weekly Sonnet"
         default: return id.replacingOccurrences(of: "_", with: " ").capitalized
         }
-    }
-
-    // MARK: - An old poll as a reader answer, for the poll tests
-
-    /// An old poll as the reader answer it would have been: a success is
-    /// a good check with its windows (ids mapped to the reader's), a
-    /// failure a failed check with the old error's words as its reason,
-    /// and a nil result a signed-out login with no card. The demo draws
-    /// a fixed reader answer of its own; the poll tests draw through this.
-    private static func answer(from poll: Poll) -> PiChainsAnswer {
-        func subscriptionLogin(
-            provider: Config.Provider, id: String, piLogins: [String],
-            result: Result<SubscriptionUsage, Error>?, accountName: String? = nil
-        ) -> PiChainsAnswer.Login {
-            let check: PiChainsAnswer.Check
-            var windows: [PiChainsAnswer.Window] = []
-            var plan: String?
-            var note: String?
-            var resetCredits: [ResetCredit] = []
-            switch result {
-            case nil:
-                check = PiChainsAnswer.Check(state: "signed-out", checkedAt: nil, reason: nil)
-            case .failure(let error):
-                check = PiChainsAnswer.Check(
-                    state: "failed", checkedAt: nil, reason: error.localizedDescription)
-            case .success(let usage):
-                check = PiChainsAnswer.Check(state: "good", checkedAt: nil, reason: nil)
-                windows = usage.windows.map { window in
-                    PiChainsAnswer.Window(
-                        id: provider.facts.windowID(window),
-                        usedFraction: window.usedFraction,
-                        resetsAt: window.resetsAt, checkedAt: nil)
-                }
-                plan = usage.plan
-                note = usage.note
-                resetCredits = usage.resetCredits
-            }
-            return PiChainsAnswer.Login(
-                id: id, provider: provider.rawValue, piLogins: piLogins,
-                plan: accountName == nil ? plan : nil, accountName: accountName,
-                windows: windows, balance: nil, check: check,
-                resetCredits: resetCredits, note: note)
-        }
-
-        var logins: [PiChainsAnswer.Login] = []
-        if let claude = poll.claude {
-            logins.append(subscriptionLogin(
-                provider: .claude, id: "claude",
-                piLogins: ["anthropic", "claude-bridge"], result: claude))
-        }
-        if let go = poll.openCodeGo {
-            logins.append(subscriptionLogin(
-                provider: .openCodeGo, id: "opencode-go",
-                piLogins: ["opencode-go"], result: go))
-        }
-        if let gemini = poll.gemini {
-            logins.append(subscriptionLogin(
-                provider: .gemini, id: "gemini",
-                piLogins: ["antigravity"], result: gemini))
-        }
-        if let muse = poll.museCode {
-            logins.append(subscriptionLogin(
-                provider: .museCode, id: "muse",
-                piLogins: ["muse-sdk"], result: muse))
-        }
-        for seat in poll.codexSeats {
-            logins.append(subscriptionLogin(
-                provider: .codex, id: "codex:\(seat.login)",
-                piLogins: [seat.login], result: seat.result, accountName: seat.email))
-        }
-        for login in poll.openRouter {
-            let check: PiChainsAnswer.Check
-            var balance: PiChainsAnswer.Balance?
-            switch login.result {
-            case nil:
-                check = PiChainsAnswer.Check(state: "signed-out", checkedAt: nil, reason: nil)
-            case .failure(let error):
-                check = PiChainsAnswer.Check(
-                    state: "failed", checkedAt: nil, reason: error.localizedDescription)
-            case .success(let credits):
-                check = PiChainsAnswer.Check(state: "good", checkedAt: nil, reason: nil)
-                balance = PiChainsAnswer.Balance(
-                    remaining: credits.remaining, totalCredits: credits.totalCredits,
-                    totalUsage: credits.totalUsage, checkedAt: nil)
-            }
-            logins.append(PiChainsAnswer.Login(
-                id: "openrouter:\(login.login)", provider: Config.Provider.openRouter.rawValue,
-                piLogins: [login.login], plan: nil, accountName: nil,
-                windows: [], balance: balance, check: check))
-        }
-        for login in poll.tokenHarbor {
-            logins.append(subscriptionLogin(
-                provider: .tokenHarbor, id: "tokenharbor:\(login.login)",
-                piLogins: [login.login], result: login.result))
-        }
-        return PiChainsAnswer(checkedAt: nil, logins: logins)
     }
 
     /// A seat's banked resets as figures following its meters: each named

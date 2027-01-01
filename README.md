@@ -56,6 +56,10 @@ restarts it after a crash. It also copies the two command-line programs, `usage-
 and `usage-bar-config`, into `~/.local/bin`. It needs macOS 13 or later and a Swift toolchain
 (`xcode-select --install`).
 
+It also needs pi-chains and Node: pi-chains is installed with
+`pi install git:github.com/bradley-mankoff/pi-chains`, and Node is looked for at
+`/opt/homebrew/bin/node`, `/usr/local/bin/node` and `~/.local/bin/node`.
+
 To remove it, run `launchctl bootout gui/$(id -u)/com.bradley-mankoff.usagebar`, then delete
 `~/Applications/UsageBar.app` and `~/Library/LaunchAgents/com.bradley-mankoff.usagebar.plist`.
 

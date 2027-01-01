@@ -292,7 +292,6 @@ public struct PiChainsReader: Sendable {
             output = try await VendorProgram.run(
                 candidates: nodeCandidates,
                 arguments: arguments,
-                environmentAdditions: [:],
                 timeout: timeout)
         } catch let failure as VendorProgram.Failure {
             let mapped: PiChainsReaderError

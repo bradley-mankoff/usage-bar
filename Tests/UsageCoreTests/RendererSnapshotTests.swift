@@ -44,7 +44,7 @@ final class RendererSnapshotTests: XCTestCase {
     /// Before the first ask answers, the menu bar item already shows
     /// the ellipsis it showed before bar-kit: a blank item cannot be
     /// clicked, so Quit would be unreachable until the first refresh.
-    func testLabelIsEllipsisBeforeTheFirstPoll() {
+    func testLabelIsEllipsisBeforeTheFirstAsk() {
         let home = temporaryHome()
         let (store, _) = makeStore(
             home: home,

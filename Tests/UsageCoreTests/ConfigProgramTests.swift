@@ -47,6 +47,7 @@ final class ConfigProgramTests: XCTestCase {
         XCTAssertEqual(hidden.name, "Hidden providers")
         XCTAssertEqual(hidden.kind, .choices)
         XCTAssertEqual(hidden.value, .choices(["gemini"]))
+        XCTAssertEqual(hidden.help, "Providers never polled or shown, even when they are listed in the order above.")
         XCTAssertEqual(hidden.choices?.map(\.id),
                        ["claude", "opencode-go", "gemini", "muse", "codex", "openrouter", "tokenharbor"],
                        "every provider is a choice to hide")
@@ -65,6 +66,7 @@ final class ConfigProgramTests: XCTestCase {
         XCTAssertEqual(refresh.step, 1,
                        "the interval is whole seconds only, so the printed document matches the settings in force")
         XCTAssertEqual(refresh.unit, "seconds")
+        XCTAssertEqual(refresh.help, "How often the bar asks pi-chains for fresh usage.")
 
         let links = try XCTUnwrap(document.fields.first { $0.id == "links" })
         XCTAssertEqual(links.kind, .entries)

@@ -166,7 +166,7 @@ final class SnapshotProgramTests: XCTestCase {
            "balance": null, "check": {"state": "good", "checkedAt": "2026-12-13T17:59:00.000Z"}},
           {"id": "gemini", "provider": "gemini", "piLogins": ["antigravity"], "plan": null,
            "accountName": null, "windows": [], "balance": null,
-           "check": {"state": "failed", "checkedAt": "2026-12-13T17:59:00.000Z", "reason": "agy could not be reached"}},
+           "check": {"state": "failed", "checkedAt": "2026-12-13T17:59:00.000Z", "reason": "the Gemini check could not be reached"}},
           {"id": "muse", "provider": "muse", "piLogins": ["muse-sdk"], "plan": "Everyday Usage",
            "accountName": null, "windows": [], "balance": null,
            "check": {"state": "good", "checkedAt": "2026-12-13T17:59:00.000Z"}},
@@ -195,7 +195,7 @@ final class SnapshotProgramTests: XCTestCase {
         XCTAssertEqual(notices.count, 1)
         XCTAssertEqual(notices.first?.title, "Gemini")
         XCTAssertEqual(notices.first?.color, .red)
-        XCTAssertEqual(notices.first?.text, "agy could not be reached")
+        XCTAssertEqual(notices.first?.text, "the Gemini check could not be reached")
         let meters = snapshot.sections.compactMap { section -> MetersSection? in
             if case .meters(let meters) = section { return meters }
             return nil
@@ -242,6 +242,21 @@ final class SnapshotProgramTests: XCTestCase {
         #"{"schema": "pi-chains-usage/1", "checkedAt": "2026-12-13T17:59:30.000Z", "logins": []}"#
     }
 
+    func testBuiltProgramGivesTheReaderNoInputEvenWhenItsOwnStandardInputHasText() throws {
+        let folder = try temporaryFolder()
+        let record = folder.appendingPathComponent("reader-stdin.txt")
+        try installStdinRecordingReader(in: folder, record: record)
+        let configFile = try writeConfig(in: folder, hidden: nil)
+
+        let output = try run(
+            executable: builtProgram, arguments: [configFile.path], environment: [:],
+            standardInput: Data("text waiting on the program's standard input".utf8))
+
+        _ = try Snapshot.decode(output)
+        XCTAssertEqual(try String(contentsOf: record, encoding: .utf8), "",
+                       "the reader runs with no input, whatever the program was given")
+    }
+
     private func temporaryFolder() throws -> URL {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("usage-bar-snapshot-program-\(UUID().uuidString)")
@@ -283,6 +298,22 @@ final class SnapshotProgramTests: XCTestCase {
         import { readFileSync, writeFileSync } from "node:fs";
         writeFileSync(\(quoted(argsLog.path)), JSON.stringify(process.argv.slice(2)));
         process.stdout.write(readFileSync(\(quoted(answerFile.path)), "utf8"));
+        """
+        try Data(script.utf8).write(to: reader)
+    }
+
+    /// A stand-in reader at the one place usage-bar looks for it that
+    /// records everything it reads on its standard input at `record`,
+    /// then prints the committed reader answer.
+    private func installStdinRecordingReader(in folder: URL, record: URL) throws {
+        let reader = folder
+            .appendingPathComponent("git/github.com/bradley-mankoff/pi-chains/bin/pi-chains-usage.mjs")
+        try FileManager.default.createDirectory(
+            at: reader.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let script = """
+        import { readFileSync, writeFileSync } from "node:fs";
+        writeFileSync(\(quoted(record.path)), readFileSync(0, "utf8"));
+        process.stdout.write(readFileSync(\(quoted(fixture("pi-chains-usage.json").path)), "utf8"));
         """
         try Data(script.utf8).write(to: reader)
     }
@@ -382,7 +413,8 @@ final class SnapshotProgramTests: XCTestCase {
     }
 
     private func run(
-        executable: URL, arguments: [String], environment: [String: String]
+        executable: URL, arguments: [String], environment: [String: String],
+        standardInput: Data? = nil
     ) throws -> Data {
         let process = Process()
         process.executableURL = executable
@@ -391,7 +423,15 @@ final class SnapshotProgramTests: XCTestCase {
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
+        let inputPipe = Pipe()
+        if standardInput != nil {
+            process.standardInput = inputPipe
+        }
         try process.run()
+        if let standardInput {
+            inputPipe.fileHandleForWriting.write(standardInput)
+            try inputPipe.fileHandleForWriting.close()
+        }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         XCTAssertEqual(process.terminationStatus, 0)

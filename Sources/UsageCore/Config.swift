@@ -16,74 +16,37 @@ public struct Config: Equatable, Sendable {
         case openRouter = "openrouter"
         case tokenHarbor = "tokenharbor"
 
+        /// The Snapshot item id of OpenRouter's one balance figure:
+        /// the label window its balance is read by and the meter its
+        /// card draws, named in this one place so the two cannot drift.
+        static let balanceWindowID = "balance"
+
         /// Everything the Snapshot builder draws a provider by, from the
         /// one lookup below: its card title and the windows its label
         /// reads, named by the reader's window ids (which are the Snapshot
-        /// item ids). `windowID` maps a window id as an old poll reports
-        /// it to that same Snapshot id, for the poll the demo still
-        /// draws; the reader's ids need no mapping.
+        /// item ids). OpenRouter's label window is its balance, named
+        /// `balance`, and Token Harbor's is its one weekly window.
         struct Facts {
             let title: String
             let menuBarWindowIDs: [String]
-            let windowID: @Sendable (UsageWindow) -> String
         }
 
         var facts: Facts {
             switch self {
             case .claude:
-                return Facts(
-                    title: "Claude",
-                    menuBarWindowIDs: ["five_hour", "weekly"],
-                    windowID: { $0.id == "seven_day" ? "weekly" : $0.id }
-                )
+                return Facts(title: "Claude", menuBarWindowIDs: ["five_hour", "weekly"])
             case .openCodeGo:
-                return Facts(
-                    title: "OpenCode Go",
-                    menuBarWindowIDs: ["five_hour", "weekly"],
-                    windowID: { $0.id == "rolling" ? "five_hour" : $0.id }
-                )
+                return Facts(title: "OpenCode Go", menuBarWindowIDs: ["five_hour", "weekly"])
             case .gemini:
-                return Facts(
-                    title: "Gemini",
-                    menuBarWindowIDs: ["five_hour", "weekly"],
-                    windowID: { $0.id }
-                )
+                return Facts(title: "Gemini", menuBarWindowIDs: ["five_hour", "weekly"])
             case .museCode:
-                return Facts(
-                    title: "Muse Code",
-                    menuBarWindowIDs: ["five_hour", "weekly"],
-                    windowID: { $0.id }
-                )
+                return Facts(title: "Muse Code", menuBarWindowIDs: ["five_hour", "weekly"])
             case .codex:
-                return Facts(
-                    title: "Codex",
-                    menuBarWindowIDs: ["five_hour", "weekly"],
-                    windowID: { Self.codexWindowID($0) }
-                )
+                return Facts(title: "Codex", menuBarWindowIDs: ["five_hour", "weekly"])
             case .openRouter:
-                return Facts(
-                    title: "OpenRouter",
-                    menuBarWindowIDs: [OpenRouter.balanceWindowID],
-                    windowID: { $0.id }
-                )
+                return Facts(title: "OpenRouter", menuBarWindowIDs: [Self.balanceWindowID])
             case .tokenHarbor:
-                return Facts(
-                    title: "Token Harbor",
-                    menuBarWindowIDs: [TokenHarbor.weeklyWindowID],
-                    windowID: { $0.id }
-                )
-            }
-        }
-
-        /// Every Codex seat's five-hour window is its primary window and
-        /// its weekly window its secondary; any other window keeps the
-        /// provider's own key, without the `openai-codex:` prefix `parse`
-        /// puts on it.
-        private static func codexWindowID(_ window: UsageWindow) -> String {
-            switch window.id {
-            case "openai-codex:primary_window": return "five_hour"
-            case "openai-codex:secondary_window": return "weekly"
-            default: return window.id.replacingOccurrences(of: "openai-codex:", with: "")
+                return Facts(title: "Token Harbor", menuBarWindowIDs: ["weekly"])
             }
         }
 
@@ -91,12 +54,11 @@ public struct Config: Equatable, Sendable {
         public var title: String { facts.title }
 
         /// The windows `MenuBarLabel` makes the bar text from, in display
-        /// order. Each provider names its own, next to the parser that emits
-        /// them, so a renamed window cannot drift from the bar text.
+        /// order, named by the reader's window ids.
         public var menuBarWindowIDs: [String] { facts.menuBarWindowIDs }
     }
 
-    /// A card that only opens a URL; it has no usage to poll.
+    /// A card that only opens a URL; it has no usage to show.
     public struct Link: Equatable, Sendable {
         public var title: String
         public var url: URL
@@ -168,9 +130,9 @@ public struct Config: Equatable, Sendable {
 
     /// The provider whose first two windows make up the menu bar text.
     public var menuBar: Provider
-    /// pi's auth.json. The bar reads no sign-in from it: the folder
-    /// holding it is where pi-chains' reader is found and the folder
-    /// passed to the reader as its agent dir.
+    /// The configured pi sign-in file. The bar reads no sign-in from
+    /// it: the folder holding it is where pi-chains' reader is found
+    /// and the folder passed to the reader as its agent dir.
     public var piAuthFile: URL
     /// How often the reader is asked, in seconds: from 60 to
     /// 3600. The Snapshot file is read by the status page and pi's footer, so

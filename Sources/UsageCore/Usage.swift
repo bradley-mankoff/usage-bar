@@ -1,7 +1,9 @@
 import Foundation
 
-/// One rate-limit window of a subscription, e.g. Claude's 5-hour window or
-/// OpenCode Go's monthly window.
+/// One rate-limit window the menu bar label reads: its reader window id,
+/// its display name, how much of it is used and when it resets. The label
+/// is the only reader of this type now that the numbers themselves come
+/// from pi-chains' answer as `PiChainsAnswer.Window`s.
 public struct UsageWindow: Equatable, Sendable, Identifiable {
     public var id: String
     public var label: String
@@ -17,7 +19,8 @@ public struct UsageWindow: Equatable, Sendable, Identifiable {
 }
 
 /// A banked reset that clears a subscription's limits when redeemed, e.g.
-/// Codex's "Full reset (Weekly + 5 hr)". Unused ones expire.
+/// Codex's "Full reset (Weekly + 5 hr)". Unused ones expire. pi-chains'
+/// reader reports these; usage-bar only draws them.
 public struct ResetCredit: Equatable, Sendable {
     public var title: String
     public var expiresAt: Date?
@@ -28,58 +31,9 @@ public struct ResetCredit: Equatable, Sendable {
     }
 }
 
-/// A subscription's windows, plus the plan name shown on its card.
-public struct SubscriptionUsage: Equatable, Sendable {
-    public var name: String
-    public var plan: String?
-    public var windows: [UsageWindow]
-    public var note: String?
-    /// Available resets, soonest expiry first.
-    public var resetCredits: [ResetCredit]
-
-    public init(
-        name: String, plan: String?, windows: [UsageWindow],
-        note: String? = nil, resetCredits: [ResetCredit] = []
-    ) {
-        self.name = name
-        self.plan = plan
-        self.windows = windows
-        self.note = note
-        self.resetCredits = resetCredits
-    }
-}
-
-public enum UsageError: LocalizedError {
-    case missingCredential(String)
-    case http(Int, String)
-    case reauth(String)
-    case badResponse(String)
-    case timedOut(String)
-
-    public var errorDescription: String? {
-        switch self {
-        case .missingCredential(let what): return "No credential: \(what)"
-        case .http(let status, let what): return "\(what) returned HTTP \(status)"
-        case .reauth(let what): return "\(what) sign-in expired \u{2014} sign this seat in again"
-        case .badResponse(let what): return "Could not read the \(what) response"
-        case .timedOut(let what): return "\(what) timed out"
-        }
-    }
-}
-
-enum HTTP {
-    static func get(_ url: String, headers: [String: String], what: String) async throws -> Data {
-        var request = URLRequest(url: URL(string: url)!, timeoutInterval: 15)
-        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-        let (data, response) = try await URLSession.shared.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard status == 200 else { throw UsageError.http(status, what) }
-        return data
-    }
-}
-
-/// ISO 8601 with or without fractional seconds; Anthropic sends microseconds,
-/// which ISO8601DateFormatter rejects, so the fraction is trimmed first.
+/// ISO 8601 with or without fractional seconds; a provider answer may
+/// carry microseconds, which ISO8601DateFormatter rejects, so the
+/// fraction is trimmed first.
 func parseISODate(_ text: String?) -> Date? {
     guard let text else { return nil }
     let trimmed = text.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
