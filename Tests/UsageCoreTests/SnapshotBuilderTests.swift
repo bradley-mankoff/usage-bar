@@ -590,6 +590,117 @@ final class SnapshotBuilderTests: XCTestCase {
         XCTAssertEqual(metersSections(built.snapshot).map(\.title), ["Token Harbor"])
     }
 
+    // MARK: - How old a card's numbers are, and signed-out logins
+
+    func testCardWhoseNewestNumberIsTwoMinutesOldAtTheDefaultIntervalShowsNoAge() throws {
+        let built = build(
+            config: makeConfig(providers: [.claude]),
+            answer: PiChainsAnswer(checkedAt: now, logins: [claudeLogin(newestCheckedAt: now.addingTimeInterval(-120))])
+        )
+
+        let claude = try XCTUnwrap(metersSections(built.snapshot).first)
+        XCTAssertEqual(claude.subtitle, "Max")
+    }
+
+    func testCardWhoseNewestNumberIsEightMinutesOldAtTheDefaultIntervalShows8mOldAfterItsSubtitle() throws {
+        let built = build(
+            config: makeConfig(providers: [.claude]),
+            answer: PiChainsAnswer(checkedAt: now, logins: [claudeLogin(newestCheckedAt: now.addingTimeInterval(-480))])
+        )
+
+        let claude = try XCTUnwrap(metersSections(built.snapshot).first)
+        XCTAssertEqual(claude.subtitle, "Max \u{00B7} 8m old")
+    }
+
+    func testCardWhoseNewestNumberIsSixtyFourMinutesOldAtTheDefaultIntervalShows1h4mOld() throws {
+        let built = build(
+            config: makeConfig(providers: [.claude]),
+            answer: PiChainsAnswer(checkedAt: now, logins: [claudeLogin(newestCheckedAt: now.addingTimeInterval(-3840))])
+        )
+
+        let claude = try XCTUnwrap(metersSections(built.snapshot).first)
+        XCTAssertEqual(claude.subtitle, "Max \u{00B7} 1h4m old")
+    }
+
+    func testCardWhoseNewestNumberIsEightMinutesOldAtA600SecondIntervalShowsNoAge() throws {
+        let built = build(
+            config: makeConfig(providers: [.claude], refreshSeconds: 600),
+            answer: PiChainsAnswer(checkedAt: now, logins: [claudeLogin(newestCheckedAt: now.addingTimeInterval(-480))])
+        )
+
+        let claude = try XCTUnwrap(metersSections(built.snapshot).first)
+        XCTAssertEqual(claude.subtitle, "Max")
+    }
+
+    func testCardWhoseNewestNumberIsThirteenMinutesOldAtA600SecondIntervalShows13mOld() throws {
+        let built = build(
+            config: makeConfig(providers: [.claude], refreshSeconds: 600),
+            answer: PiChainsAnswer(checkedAt: now, logins: [claudeLogin(newestCheckedAt: now.addingTimeInterval(-780))])
+        )
+
+        let claude = try XCTUnwrap(metersSections(built.snapshot).first)
+        XCTAssertEqual(claude.subtitle, "Max \u{00B7} 13m old")
+    }
+
+    func testOpenCodeGoCardWithNoSubtitleAndEightMinuteOldNewestNumberShows8mOldAlone() throws {
+        let login = PiChainsAnswer.Login(
+            id: "opencode-go", provider: "opencode-go", piLogins: ["opencode-go"],
+            plan: nil, accountName: nil,
+            windows: [
+                window("five_hour", fraction: 0.04, resetsAt: now.addingTimeInterval(90 * 60), checkedAt: now.addingTimeInterval(-480)),
+                window("weekly", fraction: 0.18, resetsAt: now.addingTimeInterval(4 * 86400), checkedAt: now.addingTimeInterval(-5400)),
+            ],
+            balance: nil,
+            check: PiChainsAnswer.Check(state: "good", checkedAt: now.addingTimeInterval(-480), reason: nil))
+        let built = build(
+            config: makeConfig(providers: [.openCodeGo]),
+            answer: PiChainsAnswer(checkedAt: now, logins: [login])
+        )
+
+        let go = try XCTUnwrap(metersSections(built.snapshot).first)
+        XCTAssertEqual(go.subtitle, "8m old")
+    }
+
+    func testSignedOutGeminiWhoseWeeklyWindowResetsTomorrowKeepsItsCardWithItsLastNumberAndAge() throws {
+        let login = signedOutGeminiLogin()
+        let built = build(
+            config: makeConfig(providers: [.gemini]),
+            answer: PiChainsAnswer(checkedAt: now, logins: [login])
+        )
+
+        let gemini = try XCTUnwrap(metersSections(built.snapshot).first { $0.id == "gemini" })
+        XCTAssertEqual(gemini.subtitle, "8m old")
+        XCTAssertEqual(gemini.items.map(\.value.text), ["22% used", "47% used"])
+    }
+
+    func testSignedOutGeminiWhoseWindowsHaveAllResetHasNoCard() {
+        let login = signedOutGeminiLogin()
+        let afterAllResets = now.addingTimeInterval(86400 + 60)
+        let built = build(
+            config: makeConfig(providers: [.gemini]),
+            answer: PiChainsAnswer(checkedAt: afterAllResets, logins: [login]),
+            now: afterAllResets
+        )
+
+        XCTAssertTrue(metersSections(built.snapshot).isEmpty)
+    }
+
+    func testSignedOutOpenRouterWithAKeptBalanceHasNoCard() {
+        let login = PiChainsAnswer.Login(
+            id: "openrouter:openrouter", provider: "openrouter", piLogins: ["openrouter"],
+            plan: nil, accountName: nil, windows: [],
+            balance: PiChainsAnswer.Balance(
+                remaining: 5, totalCredits: 20, totalUsage: 15,
+                checkedAt: now.addingTimeInterval(-480)),
+            check: PiChainsAnswer.Check(state: "signed-out", checkedAt: now, reason: "no key"))
+        let built = build(
+            config: makeConfig(providers: [.openRouter]),
+            answer: PiChainsAnswer(checkedAt: now, logins: [login])
+        )
+
+        XCTAssertTrue(built.snapshot.sections.isEmpty)
+    }
+
     // MARK: - Encoding contract
 
     func testEncodedSnapshotDecodesWithBarKitTypesAndContainsNoTestCredential() throws {
@@ -662,6 +773,46 @@ final class SnapshotBuilderTests: XCTestCase {
 
     private func build(config: Config, poll: Poll) -> UsageSnapshot {
         SnapshotBuilder.build(config: config, poll: poll, now: now)
+    }
+
+    private func build(config: Config, answer: PiChainsAnswer, now: Date? = nil) -> UsageSnapshot {
+        SnapshotBuilder.build(config: config, answer: answer, readerError: nil, now: now ?? self.now)
+    }
+
+    /// A Claude login whose five-hour number was obtained at
+    /// `newestCheckedAt` and whose weekly number is ninety minutes older,
+    /// so the age on its card is judged by the newest of the two.
+    private func claudeLogin(newestCheckedAt: Date) -> PiChainsAnswer.Login {
+        PiChainsAnswer.Login(
+            id: "claude", provider: "claude", piLogins: ["anthropic", "claude-bridge"],
+            plan: "max", accountName: nil,
+            windows: [
+                window("five_hour", fraction: 0.12, resetsAt: now.addingTimeInterval(3 * 3600), checkedAt: newestCheckedAt),
+                window("weekly", fraction: 0.40, resetsAt: now.addingTimeInterval(6 * 86400), checkedAt: now.addingTimeInterval(-5400)),
+            ],
+            balance: nil,
+            check: PiChainsAnswer.Check(state: "good", checkedAt: newestCheckedAt, reason: nil))
+    }
+
+    /// A signed-out Gemini login whose numbers were obtained eight minutes
+    /// before `now`, whose five-hour window has already reset and whose
+    /// weekly window resets a day after `now`.
+    private func signedOutGeminiLogin() -> PiChainsAnswer.Login {
+        PiChainsAnswer.Login(
+            id: "gemini", provider: "gemini", piLogins: ["antigravity"],
+            plan: nil, accountName: nil,
+            windows: [
+                window("five_hour", fraction: 0.22, resetsAt: now.addingTimeInterval(-3600), checkedAt: now.addingTimeInterval(-480)),
+                window("weekly", fraction: 0.47, resetsAt: now.addingTimeInterval(86400), checkedAt: now.addingTimeInterval(-480)),
+            ],
+            balance: nil,
+            check: PiChainsAnswer.Check(state: "signed-out", checkedAt: now, reason: "agy is not signed in"))
+    }
+
+    private func window(
+        _ id: String, fraction: Double, resetsAt: Date?, checkedAt: Date
+    ) -> PiChainsAnswer.Window {
+        PiChainsAnswer.Window(id: id, usedFraction: fraction, resetsAt: resetsAt, checkedAt: checkedAt)
     }
 
     private func makeConfig(

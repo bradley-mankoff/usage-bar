@@ -23,9 +23,14 @@ label and menu are drawn by bar-kit's shared renderer from that same Snapshot in
 the three bars look alike and the menu, the file and the status page cannot disagree. The
 menu's Refresh button asks the reader at once when tapped, even inside `refreshSeconds`,
 passing `--refresh`; its "Updated" time is the Snapshot's `generatedAt`, the last refresh,
-which may rewrite the same reader results between asks. A login the reader calls signed out
-has no card. One whose check failed but which has kept numbers shows them, and one whose
-check failed with no numbers shows a red notice with the reader's reason. A Muse Code login
+which may rewrite the same reader results between asks. A card whose newest number is
+older than the refresh interval plus two minutes says how old it is after its subtitle,
+such as `Max · 8m old`, and the age goes away at the next good check. A login the reader
+calls signed out keeps its card with its last numbers and their age for as long as at
+least one of its windows still has a reset time ahead; once all have passed, or where no
+window has a reset time, it has no card. One whose check failed but which has kept numbers
+shows them, and one whose check failed with no numbers shows a red notice with the
+reader's reason. A Muse Code login
 with no window and a good check has no card. When the reader cannot be run at all, one red
 notice says that usage-bar could not get its numbers from pi-chains. A config file can order the
 providers, hide some, choose the menu bar label, the pi auth file, the refresh interval and extra link
@@ -109,8 +114,10 @@ swift test
 swift run UsageBarDemo
 ```
 
-shows bar-kit's Label and Popup over a fixed Snapshot covering every account card, a Codex
-seat's banked resets, the OpenRouter balance and a link card, in a borderless window. Add
+shows bar-kit's Label and Popup over two fixed Snapshots from a fixed reader answer covering
+every account card, a Codex seat's banked resets, the OpenRouter balance and a link card, in a
+borderless window — every number current first, then the same menu with Claude at
+"Max · 8m old". Add
 `--capture-video <folder>` to capture that window as PNG frames instead; the project's demo
 video is made from those frames.
 

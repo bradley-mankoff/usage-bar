@@ -49,12 +49,15 @@ final class SnapshotProgramTests: XCTestCase {
     /// committed reader answer, at the answer's own time. The program's
     /// Snapshot must match it in every field the menu shows: section ids,
     /// titles, subtitles, item ids, names, value texts, colours, reset
-    /// times, the label and each section's piProviders. Two fields cannot
+    /// times, the label and each section's piProviders. Three things cannot
     /// match a committed file: `generatedAt`, which is the run's own
-    /// time, and a figures item's countdown text and orange-within-two-
+    /// time; a figures item's countdown text and orange-within-two-
     /// days colour, which both count down to its expiry from the run's
-    /// time; a figures item's name and `until` time still compare, and
-    /// the orange reset is judged at the builder seam with a fixed clock.
+    /// time; and a meters subtitle's age ("8m old"), which counts from
+    /// the fixture's own checkedAt times to the run's time. A figures
+    /// item's name and `until` time, and a subtitle's words before its
+    /// age, still compare, and the orange reset and the age itself are
+    /// judged at the builder seam with a fixed clock.
     func testBuiltProgramWithCommittedReaderAnswerPrintsTheExpectedSnapshotFieldByField() throws {
         let folder = try temporaryFolder()
         try installStandInReader(in: folder, answerFile: fixture("pi-chains-usage.json"), argsLog: folder.appendingPathComponent("reader-args.json"))
@@ -286,14 +289,50 @@ final class SnapshotProgramTests: XCTestCase {
     /// Field-by-field equality of two Snapshot documents: structure and
     /// strings exact, numbers to a billionth (a balance's remainder read
     /// from the reader and one subtracted by the old builder differ in
-    /// the last bits), ignoring the run's own `generatedAt` and a
-    /// figures item's countdown text and colour.
+    /// the last bits), ignoring the run's own `generatedAt`, a figures
+    /// item's countdown text and colour, and a meters subtitle's age,
+    /// which depends on the run's time against the fixture's checkedAt
+    /// times (see the field-by-field test above).
     private func assertMatchesExpected(_ actual: Data, expected: Data, file: StaticString = #filePath, line: UInt = #line) throws {
+        /// A meters subtitle without its age: "Max \u{00B7} 8m old" becomes
+        /// "Max", and an age standing alone ("8m old") becomes nil, so the
+        /// key goes. A subtitle ending in words that are no age is left.
+        func strippingAge(from subtitle: String) -> String? {
+            guard subtitle.hasSuffix(" old") else { return subtitle }
+            let beforeOld = subtitle.dropLast(4)
+            var base: String?
+            var ageToken = beforeOld[...]
+            if let dot = beforeOld.lastIndex(of: "\u{00B7}"),
+               dot != beforeOld.startIndex, dot != beforeOld.index(before: beforeOld.endIndex) {
+                let beforeDot = beforeOld.index(before: dot)
+                let afterDot = beforeOld.index(after: dot)
+                guard beforeOld[beforeDot] == " ", beforeOld[afterDot] == " " else { return subtitle }
+                base = String(beforeOld[..<beforeDot])
+                ageToken = beforeOld[beforeOld.index(after: afterDot)...]
+            }
+            let minutes = ageToken.dropLast()
+            let isAge = ageToken.hasSuffix("m") && (
+                (minutes.contains("h")
+                    ? minutes.split(separator: "h", omittingEmptySubsequences: false)
+                        .allSatisfy { !$0.isEmpty && $0.allSatisfy { $0.isNumber } }
+                    : !minutes.isEmpty && minutes.allSatisfy { $0.isNumber })
+            )
+            return isAge ? base : subtitle
+        }
         func stripped(_ data: Data) throws -> Any {
             let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
             var copy = root
             copy["generatedAt"] = nil
             if var sections = copy["sections"] as? [[String: Any]] {
+                for index in sections.indices where sections[index]["kind"] as? String == "meters" {
+                    if let subtitle = sections[index]["subtitle"] as? String {
+                        if let strippedSubtitle = strippingAge(from: subtitle) {
+                            sections[index]["subtitle"] = strippedSubtitle
+                        } else {
+                            sections[index]["subtitle"] = nil
+                        }
+                    }
+                }
                 for index in sections.indices where sections[index]["kind"] as? String == "figures" {
                     guard var items = sections[index]["items"] as? [[String: Any]] else { continue }
                     for itemIndex in items.indices {

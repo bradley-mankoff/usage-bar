@@ -60,10 +60,14 @@ public struct UsageSnapshot: Sendable {
 /// Sections follow the shown providers' order, Codex seats sorted by
 /// email, links last, and a reader that could not be asked puts one red
 /// `pi-chains` notice first, above whatever cards the held answer still
-/// shows. A login the reader calls signed out has no card; one whose
-/// check failed but kept numbers shows them; one whose check failed with
-/// none is a red notice with the reader's reason. A login of a provider
-/// this bar does not know is skipped, and the other cards go on showing.
+/// shows. A login the reader calls signed out keeps its card while at
+/// least one of its windows still has a reset time ahead, and has no card
+/// otherwise; one whose check failed but kept numbers shows them; one
+/// whose check failed with none is a red notice with the reader's reason.
+/// A showing card whose newest number is older than the refresh interval
+/// plus two minutes says how old it is after its subtitle. A login of a
+/// provider this bar does not know is skipped, and the other cards go on
+/// showing.
 /// Muse Code is the exception only to a good check: with no window it
 /// has no card, as before, but a failed check with no numbers is a red
 /// notice like any other login's.
@@ -74,10 +78,9 @@ public enum SnapshotBuilder {
         build(config: config, answer: answer, readerError: readerError, now: now, firstFetchDone: true)
     }
 
-    /// The Snapshot drawn from an old poll, for the demo program, which
-    /// still draws a fixed poll until it moves to a fixed reader answer.
-    /// The poll becomes the answer it would have been, and the same
-    /// drawing follows.
+    /// The Snapshot drawn from an old poll, as the builder tests that
+    /// still build from polls use it. The poll becomes the answer it
+    /// would have been, and the same drawing follows.
     public static func build(config: Config, poll: Poll, now: Date) -> UsageSnapshot {
         build(config: config, answer: Self.answer(from: poll), readerError: nil, now: now, firstFetchDone: true)
     }
@@ -94,23 +97,36 @@ public enum SnapshotBuilder {
         build(config: config, answer: nil, readerError: nil, now: now, firstFetchDone: false)
     }
 
-    /// What one login draws under this Bead's rules: nothing when signed
-    /// out, and no card for Muse Code when a good check reports no
-    /// window; its numbers when the check is good or failed with kept
-    /// numbers; and a failure with the reader's reason when the check
-    /// failed with none.
+    /// What one login draws under this Bead's rules: its last numbers
+    /// when signed out while a window reset is still ahead, and nothing
+    /// when signed out otherwise; no card for Muse Code when a good check
+    /// reports no window; its numbers when the check is good or failed
+    /// with kept numbers; and a failure with the reader's reason when the
+    /// check failed with none.
     private enum Draw: Equatable {
         case hidden
         case show
         case failure(String)
     }
 
-    private static func draw(login: PiChainsAnswer.Login, provider: Config.Provider) -> Draw {
-        if login.check.state == "signed-out" { return .hidden }
+    private static func draw(
+        login: PiChainsAnswer.Login, provider: Config.Provider, now: Date
+    ) -> Draw {
+        if login.check.state == "signed-out" {
+            // A signed-out login keeps its last numbers only while a
+            // limit is still to come: a balance alone (OpenRouter's
+            // refused key) or windows with no reset time ahead have no
+            // card, because nothing shows the numbers must still hold.
+            let resetsAhead = login.windows.contains { window in
+                window.resetsAt.map { $0 > now } ?? false
+            }
+            return resetsAhead ? .show : .hidden
+        }
         let hasNumbers = !login.windows.isEmpty || login.balance != nil
         // The Muse Code exception is only for a good check: a null
-        // allowance arrives signed-out (hidden above), while a failed
-        // check with no kept numbers falls through to its red notice.
+        // allowance arrives signed-out with no windows (hidden above),
+        // while a failed check with no kept numbers falls through to
+        // its red notice.
         if provider == .museCode && login.check.state == "good" && !hasNumbers { return .hidden }
         if login.check.state == "good" { return .show }
         return hasNumbers
@@ -157,10 +173,10 @@ public enum SnapshotBuilder {
             default:
                 break
             }
-            let showing = providerLogins.filter { draw(login: $0, provider: provider) != .hidden }.count
+            let showing = providerLogins.filter { draw(login: $0, provider: provider, now: now) != .hidden }.count
 
             for (index, login) in providerLogins.enumerated() {
-                let drawn = draw(login: login, provider: provider)
+                let drawn = draw(login: login, provider: provider, now: now)
                 let sectionID = sectionID(provider: provider, login: login)
                 let title = cardTitle(provider: provider, providerTitle: facts.title, login: login, showing: showing)
 
@@ -186,7 +202,9 @@ public enum SnapshotBuilder {
                         )]
                     } ?? []
                     sections.append(.meters(MetersSection(
-                        id: sectionID, title: title, subtitle: "credits", items: items
+                        id: sectionID, title: title,
+                        subtitle: withAge("credits", ageText(for: login, now: now, refreshSeconds: config.refreshSeconds)),
+                        items: items
                     )))
                     piProvidersBySectionID[sectionID] = login.piLogins
                     if items.isEmpty {
@@ -198,7 +216,9 @@ public enum SnapshotBuilder {
                 case .show:
                     sections.append(.meters(MetersSection(
                         id: sectionID, title: title,
-                        subtitle: subtitle(provider: provider, login: login),
+                        subtitle: withAge(
+                            subtitle(provider: provider, login: login),
+                            ageText(for: login, now: now, refreshSeconds: config.refreshSeconds)),
                         items: login.windows.map { window in
                             MeterItem(
                                 id: window.id, name: windowLabel(window.id),
@@ -315,6 +335,35 @@ public enum SnapshotBuilder {
         }
     }
 
+    /// How old a showing card's numbers are, as pi's footer writes it:
+    /// whole minutes below an hour ("8m old"), hours and the minutes past
+    /// them at an hour and more ("1h4m old"), never seconds. Nil while the
+    /// card's newest number — its newest window, or its balance where it
+    /// has one — is no older than the refresh interval plus two minutes,
+    /// so at the default interval the age appears after three minutes and
+    /// a longer interval chosen in the settings does not mark every card
+    /// as old. A good check renews the newest number, and the age leaves
+    /// the subtitle again. A card with no dated number has no age.
+    private static func ageText(
+        for login: PiChainsAnswer.Login, now: Date, refreshSeconds: Int
+    ) -> String? {
+        let checkedAts = login.windows.compactMap(\.checkedAt) + [login.balance?.checkedAt].compactMap { $0 }
+        guard let newest = checkedAts.max() else { return nil }
+        let ageSeconds = now.timeIntervalSince(newest)
+        guard ageSeconds > TimeInterval(refreshSeconds + 120) else { return nil }
+        let minutes = Int(ageSeconds / 60)
+        return minutes >= 60 ? "\(minutes / 60)h\(minutes % 60)m old" : "\(minutes)m old"
+    }
+
+    /// A card's subtitle with its age after it: "Max \u{00B7} 8m old" where
+    /// the card has a subtitle, and the age alone ("8m old") where it has
+    /// none. No age leaves the subtitle as it was.
+    private static func withAge(_ subtitle: String?, _ age: String?) -> String? {
+        guard let age else { return subtitle }
+        guard let subtitle, !subtitle.isEmpty else { return age }
+        return "\(subtitle) \u{00B7} \(age)"
+    }
+
     /// A card's heading: the provider's title, and the pi login in
     /// parentheses when more than one login of a login-per-name provider
     /// shows, so two OpenRouter cards read "OpenRouter (openrouter)" and
@@ -360,13 +409,13 @@ public enum SnapshotBuilder {
         }
     }
 
-    // MARK: - An old poll as a reader answer, for the demo
+    // MARK: - An old poll as a reader answer, for the poll tests
 
     /// An old poll as the reader answer it would have been: a success is
     /// a good check with its windows (ids mapped to the reader's), a
     /// failure a failed check with the old error's words as its reason,
     /// and a nil result a signed-out login with no card. The demo draws
-    /// through this until it draws a fixed reader answer of its own.
+    /// a fixed reader answer of its own; the poll tests draw through this.
     private static func answer(from poll: Poll) -> PiChainsAnswer {
         func subscriptionLogin(
             provider: Config.Provider, id: String, piLogins: [String],

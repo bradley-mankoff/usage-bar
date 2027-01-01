@@ -166,6 +166,28 @@ final class SnapshotRefresherTests: XCTestCase {
                        "the menu still gets the reader's answer when the file cannot be written")
     }
 
+    func testAGoodCheckTakesTheAgeAwayAtTheNextRefresh() async throws {
+        let stub = FetchStub(results: [
+            .success(answer(claudeFraction: 0.12, weeklyFraction: 0.40, checkedAt: start)),
+            .failure(.couldNotRun),
+            .success(answer(claudeFraction: 0.12, weeklyFraction: 0.40, checkedAt: start.addingTimeInterval(540))),
+        ])
+        let refresher = makeRefresher(stub: stub)
+
+        let fresh = await refresher.refresh(now: start)
+        XCTAssertEqual(metersSubtitle(fresh), "Max")
+
+        // Eight minutes on, the reader could not be asked: the held card
+        // stays under the notice and says its numbers are 8m old.
+        let stale = await refresher.refresh(now: start.addingTimeInterval(480))
+        XCTAssertEqual(metersSubtitle(stale), "Max \u{00B7} 8m old")
+
+        // The next good check renews the numbers, and the age goes away.
+        let renewed = await refresher.refresh(now: start.addingTimeInterval(540))
+        XCTAssertNil(renewed.readerError)
+        XCTAssertEqual(metersSubtitle(renewed), "Max")
+    }
+
     func testAFifteenSecondRewriteDoesNotMoveWhenTheProvidersWereLastAsked() async throws {
         let stub = FetchStub(results: [.success(answer(claudeFraction: 0.12, weeklyFraction: 0.40))])
         let refresher = makeRefresher(stub: stub)
@@ -243,18 +265,27 @@ final class SnapshotRefresherTests: XCTestCase {
         )
     }
 
-    private func answer(claudeFraction: Double, weeklyFraction: Double) -> PiChainsAnswer {
-        PiChainsAnswer(checkedAt: start, logins: [
+    private func answer(claudeFraction: Double, weeklyFraction: Double, checkedAt: Date? = nil) -> PiChainsAnswer {
+        let checkedAt = checkedAt ?? start
+        return PiChainsAnswer(checkedAt: checkedAt, logins: [
             PiChainsAnswer.Login(
                 id: "claude", provider: "claude",
                 piLogins: ["anthropic", "claude-bridge"], plan: "max", accountName: nil,
                 windows: [
-                    PiChainsAnswer.Window(id: "five_hour", usedFraction: claudeFraction, resetsAt: nil, checkedAt: start),
-                    PiChainsAnswer.Window(id: "weekly", usedFraction: weeklyFraction, resetsAt: nil, checkedAt: start),
+                    PiChainsAnswer.Window(id: "five_hour", usedFraction: claudeFraction, resetsAt: nil, checkedAt: checkedAt),
+                    PiChainsAnswer.Window(id: "weekly", usedFraction: weeklyFraction, resetsAt: nil, checkedAt: checkedAt),
                 ],
                 balance: nil,
-                check: PiChainsAnswer.Check(state: "good", checkedAt: start, reason: nil)),
+                check: PiChainsAnswer.Check(state: "good", checkedAt: checkedAt, reason: nil)),
         ])
+    }
+
+    /// The subtitle of the held Claude card in a refresh outcome.
+    private func metersSubtitle(_ outcome: SnapshotRefresher.Outcome) -> String? {
+        outcome.usageSnapshot.snapshot.sections.compactMap { section -> MetersSection? in
+            if case .meters(let meters) = section { return meters }
+            return nil
+        }.first?.subtitle
     }
 }
 
