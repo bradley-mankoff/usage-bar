@@ -4,7 +4,11 @@ import BarSnapshot
 import UsageCore
 
 /// The built `usage-bar-snapshot` program, run as the status page runs it:
-/// one fresh poll, one Snapshot on standard output, nothing secret.
+/// one fresh reader answer printed as one Bar Snapshot, nothing secret.
+/// The stand-in reader is a small program written into a temporary pi
+/// folder at the one place the reader is found, recording its arguments
+/// and printing a committed (or test-written) answer, exactly as the
+/// installed reader does.
 final class SnapshotProgramTests: XCTestCase {
     /// The test target depends on the program target, so SwiftPM builds the
     /// program beside this test bundle under `.build/debug`.
@@ -21,23 +25,14 @@ final class SnapshotProgramTests: XCTestCase {
 
     func testBuiltProgramWithEveryProviderHiddenPrintsAValidSnapshotWithNoAccountSections() throws {
         let folder = try temporaryFolder()
-        let authFile = folder.appendingPathComponent("auth.json")
-        try Data("{}".utf8).write(to: authFile)
-        let configFile = folder.appendingPathComponent("config.json")
-        // Every provider hidden, so the program reads no credential and runs
-        // no provider program on this Mac; an empty providers list would show
-        // them all.
+        let argsLog = folder.appendingPathComponent("reader-args.json")
+        try installStandInReader(in: folder, answerFile: try writeAnswer(emptyAnswer, in: folder), argsLog: argsLog)
         let everyProvider = Config.Provider.allCases
             .map { "\"\($0.rawValue)\"" }
             .joined(separator: ", ")
-        try Data(#"{"providers": [], "hidden": [\#(everyProvider)], "piAuthFile": "\#(authFile.path)"}"#.utf8)
-            .write(to: configFile)
+        let configFile = try writeConfig(in: folder, hidden: everyProvider)
 
-        let output = try run(
-            executable: builtProgram,
-            arguments: [configFile.path],
-            environment: [:]
-        )
+        let output = try run(executable: builtProgram, arguments: [configFile.path], environment: [:])
 
         let snapshot = try Snapshot.decode(output)
         XCTAssertEqual(snapshot.schema, "bar-snapshot/1")
@@ -47,7 +42,194 @@ final class SnapshotProgramTests: XCTestCase {
         XCTAssertEqual(snapshot.label.text, "?")
     }
 
+    // MARK: - The committed reader answer, field by field
+
+    /// The expected Snapshot was made by running the builder as it stood
+    /// before this change, on a poll holding the same numbers as the
+    /// committed reader answer, at the answer's own time. The program's
+    /// Snapshot must match it in every field the menu shows: section ids,
+    /// titles, subtitles, item ids, names, value texts, colours, reset
+    /// times, the label and each section's piProviders. Two fields cannot
+    /// match a committed file: `generatedAt`, which is the run's own
+    /// time, and a figures item's countdown text and orange-within-two-
+    /// days colour, which both count down to its expiry from the run's
+    /// time; a figures item's name and `until` time still compare, and
+    /// the orange reset is judged at the builder seam with a fixed clock.
+    func testBuiltProgramWithCommittedReaderAnswerPrintsTheExpectedSnapshotFieldByField() throws {
+        let folder = try temporaryFolder()
+        try installStandInReader(in: folder, answerFile: fixture("pi-chains-usage.json"), argsLog: folder.appendingPathComponent("reader-args.json"))
+        let configFile = try writeConfig(in: folder, hidden: nil)
+
+        let output = try run(executable: builtProgram, arguments: [configFile.path], environment: [:])
+
+        try assertMatchesExpected(output, expected: Data(contentsOf: fixture("expected-snapshot.json")))
+    }
+
+    func testBuiltProgramWithNoReaderAtAllPrintsThePiChainsNoticeFirst() throws {
+        let folder = try temporaryFolder()
+        let configFile = try writeConfig(in: folder, hidden: nil)
+
+        let output = try run(executable: builtProgram, arguments: [configFile.path], environment: [:])
+
+        let snapshot = try Snapshot.decode(output)
+        XCTAssertEqual(snapshot.label.text, "?")
+        guard case .notice(let notice) = snapshot.sections.first else {
+            return XCTFail("expected a pi-chains notice first, got \(snapshot.sections.first?.kind.rawValue ?? "none")")
+        }
+        XCTAssertEqual(notice.id, "pi-chains")
+        XCTAssertEqual(notice.color, .red)
+        XCTAssertEqual(notice.text, "usage-bar could not get its numbers from pi-chains")
+    }
+
+    /// The same committed answer without a seat's `resetCredits` and
+    /// `note` — as an installed reader that has not gained them yet
+    /// answers — gives the same cards without the figures or the note.
+    func testBuiltProgramWithNoResetCreditsOrNoteShowsTheSameCardsWithoutThem() throws {
+        let folder = try temporaryFolder()
+        var root = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(contentsOf: fixture("pi-chains-usage.json"))) as? [String: Any])
+        var logins = try XCTUnwrap(root["logins"] as? [[String: Any]])
+        for index in logins.indices where logins[index]["provider"] as? String == "codex" {
+            logins[index]["resetCredits"] = nil
+            logins[index]["note"] = nil
+        }
+        root["logins"] = logins
+        let answerFile = folder.appendingPathComponent("answer.json")
+        try JSONSerialization.data(withJSONObject: root).write(to: answerFile)
+        try installStandInReader(in: folder, answerFile: answerFile, argsLog: folder.appendingPathComponent("reader-args.json"))
+        let configFile = try writeConfig(in: folder, hidden: nil)
+
+        let output = try run(executable: builtProgram, arguments: [configFile.path], environment: [:])
+
+        var expected = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(contentsOf: fixture("expected-snapshot.json"))) as? [String: Any])
+        let sections = try XCTUnwrap(expected["sections"] as? [[String: Any]])
+        expected["sections"] = sections.filter {
+            $0["kind"] as? String != "figures" && $0["id"] as? String != "codex:openai-codex-note"
+        }
+        try assertMatchesExpected(output, expected: try JSONSerialization.data(withJSONObject: expected))
+
+        let snapshot = try Snapshot.decode(output)
+        XCTAssertFalse(snapshot.sections.contains { $0.kind == .figures })
+    }
+
+    // MARK: - How the reader is asked
+
+    func testReaderIsRunWithJSONAndAgentDirAndOneExceptForEachHiddenProviderAndNoLoginName() throws {
+        let folder = try temporaryFolder()
+        let argsLog = folder.appendingPathComponent("reader-args.json")
+        try installStandInReader(in: folder, answerFile: try writeAnswer(emptyAnswer, in: folder), argsLog: argsLog)
+        let configFile = try writeConfig(in: folder, hidden: "\"gemini\", \"muse\"")
+
+        _ = try run(executable: builtProgram, arguments: [configFile.path], environment: [:])
+
+        let arguments = try recordedArguments(argsLog)
+        XCTAssertEqual(arguments, ["--json", "--agent-dir", folder.path, "--except", "gemini", "--except", "muse"])
+    }
+
+    func testReaderIsRunWithNoExceptWhenNothingIsHidden() throws {
+        let folder = try temporaryFolder()
+        let argsLog = folder.appendingPathComponent("reader-args.json")
+        try installStandInReader(in: folder, answerFile: try writeAnswer(emptyAnswer, in: folder), argsLog: argsLog)
+        let configFile = try writeConfig(in: folder, hidden: nil)
+
+        _ = try run(executable: builtProgram, arguments: [configFile.path], environment: [:])
+
+        let arguments = try recordedArguments(argsLog)
+        XCTAssertEqual(arguments, ["--json", "--agent-dir", folder.path])
+        XCTAssertFalse(arguments.contains("--refresh"))
+    }
+
+    // MARK: - What each login's state draws
+
+    func testSignedOutHasNoCardFailedWithNoNumbersIsRedWithTheReasonWindowlessMuseHasNoCardUnknownProviderIsSkippedAndFailedWithKeptNumbersShows() throws {
+        let folder = try temporaryFolder()
+        let answer = """
+        {"schema": "pi-chains-usage/1", "checkedAt": "2026-12-13T17:59:30.000Z", "logins": [
+          {"id": "claude", "provider": "claude", "piLogins": ["anthropic", "claude-bridge"], "plan": "max",
+           "accountName": null, "windows": [], "balance": null,
+           "check": {"state": "signed-out", "checkedAt": "2026-12-13T17:59:00.000Z", "reason": "no unexpired token"}},
+          {"id": "opencode-go", "provider": "opencode-go", "piLogins": ["opencode-go"], "plan": null,
+           "accountName": null,
+           "windows": [{"id": "five_hour", "percentUsed": 4, "resetsAt": "2026-12-13T19:30:00.000Z", "checkedAt": "2026-12-13T17:59:00.000Z"}],
+           "balance": null, "check": {"state": "good", "checkedAt": "2026-12-13T17:59:00.000Z"}},
+          {"id": "gemini", "provider": "gemini", "piLogins": ["antigravity"], "plan": null,
+           "accountName": null, "windows": [], "balance": null,
+           "check": {"state": "failed", "checkedAt": "2026-12-13T17:59:00.000Z", "reason": "agy could not be reached"}},
+          {"id": "muse", "provider": "muse", "piLogins": ["muse-sdk"], "plan": "Everyday Usage",
+           "accountName": null, "windows": [], "balance": null,
+           "check": {"state": "good", "checkedAt": "2026-12-13T17:59:00.000Z"}},
+          {"id": "xai", "provider": "xai", "piLogins": ["xai"], "plan": null,
+           "accountName": null,
+           "windows": [{"id": "five_hour", "percentUsed": 10, "resetsAt": null, "checkedAt": "2026-12-13T17:59:00.000Z"}],
+           "balance": null, "check": {"state": "good", "checkedAt": "2026-12-13T17:59:00.000Z"}},
+          {"id": "tokenharbor:tokenharbor", "provider": "tokenharbor", "piLogins": ["tokenharbor"], "plan": "Agent Pass",
+           "accountName": null,
+           "windows": [{"id": "weekly", "percentUsed": 16, "resetsAt": "2026-12-19T18:00:00.000Z", "checkedAt": "2026-12-13T17:59:00.000Z"}],
+           "balance": null,
+           "check": {"state": "failed", "checkedAt": "2026-12-13T17:59:00.000Z", "reason": "Token Harbor usage timed out"}}
+        ]}
+        """
+        try installStandInReader(in: folder, answerFile: try writeAnswer(answer, in: folder), argsLog: folder.appendingPathComponent("reader-args.json"))
+        let configFile = try writeConfig(in: folder, hidden: nil)
+
+        let output = try run(executable: builtProgram, arguments: [configFile.path], environment: [:])
+        let snapshot = try Snapshot.decode(output)
+
+        XCTAssertEqual(snapshot.sections.map { $0.id ?? "" }, ["opencode-go", "gemini", "tokenharbor"])
+        let notices = snapshot.sections.compactMap { section -> NoticeSection? in
+            if case .notice(let notice) = section { return notice }
+            return nil
+        }
+        XCTAssertEqual(notices.count, 1)
+        XCTAssertEqual(notices.first?.title, "Gemini")
+        XCTAssertEqual(notices.first?.color, .red)
+        XCTAssertEqual(notices.first?.text, "agy could not be reached")
+        let meters = snapshot.sections.compactMap { section -> MetersSection? in
+            if case .meters(let meters) = section { return meters }
+            return nil
+        }
+        let harbor = try XCTUnwrap(meters.first { $0.id == "tokenharbor" })
+        XCTAssertEqual(harbor.items.first?.value.text, "16% used",
+                       "a failed check with kept numbers still shows them")
+        XCTAssertEqual(snapshot.label.text, "?")
+    }
+
+    /// Muse Code's no-card exception is for a good check with no
+    /// allowance (which reaches the bar as a good check with no
+    /// windows here, and as signed-out from a null allowance). A
+    /// failed check with no kept numbers is a failure like any other
+    /// login's: a red notice with the reader's reason.
+    func testFailedMuseCodeWithNoNumbersIsARedNoticeWithTheReadersReason() throws {
+        let folder = try temporaryFolder()
+        let answer = """
+        {"schema": "pi-chains-usage/1", "checkedAt": "2026-12-13T17:59:30.000Z", "logins": [
+          {"id": "muse", "provider": "muse", "piLogins": ["muse-sdk"], "plan": null,
+           "accountName": null, "windows": [], "balance": null,
+           "check": {"state": "failed", "checkedAt": "2026-12-13T17:59:00.000Z", "reason": "muse did not answer in time"}}
+        ]}
+        """
+        try installStandInReader(in: folder, answerFile: try writeAnswer(answer, in: folder), argsLog: folder.appendingPathComponent("reader-args.json"))
+        let configFile = try writeConfig(in: folder, hidden: nil)
+
+        let output = try run(executable: builtProgram, arguments: [configFile.path], environment: [:])
+        let snapshot = try Snapshot.decode(output)
+
+        guard case .notice(let notice) = snapshot.sections.first else {
+            return XCTFail("expected a Muse Code notice first, got \(snapshot.sections.first?.kind.rawValue ?? "none")")
+        }
+        XCTAssertEqual(notice.id, "muse")
+        XCTAssertEqual(notice.title, "Muse Code")
+        XCTAssertEqual(notice.color, .red)
+        XCTAssertEqual(notice.text, "muse did not answer in time")
+        XCTAssertEqual(snapshot.sections.count, 1)
+    }
+
     // MARK: - Helpers
+
+    private var emptyAnswer: String {
+        #"{"schema": "pi-chains-usage/1", "checkedAt": "2026-12-13T17:59:30.000Z", "logins": []}"#
+    }
 
     private func temporaryFolder() throws -> URL {
         let folder = FileManager.default.temporaryDirectory
@@ -55,6 +237,99 @@ final class SnapshotProgramTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         return folder
+    }
+
+    /// Writes `text` as the answer the stand-in reader prints.
+    private func writeAnswer(_ text: String, in folder: URL) throws -> URL {
+        let url = folder.appendingPathComponent("answer.json")
+        try Data(text.utf8).write(to: url)
+        return url
+    }
+
+    /// Writes the settings file naming `folder/auth.json` as the sign-in
+    /// file, with `hidden` as the raw JSON list contents when given.
+    private func writeConfig(in folder: URL, hidden: String?) throws -> URL {
+        let authFile = folder.appendingPathComponent("auth.json")
+        try Data("{}".utf8).write(to: authFile)
+        let configFile = folder.appendingPathComponent("config.json")
+        let hiddenField = hidden.map { ", \"hidden\": [\($0)]" } ?? ""
+        try Data(#"{"piAuthFile": "\#(authFile.path)"\#(hiddenField)}"#.utf8)
+            .write(to: configFile)
+        return configFile
+    }
+
+    /// A stand-in reader at the one place usage-bar looks for it, inside
+    /// the pi folder `folder`: it records its arguments as JSON at
+    /// `argsLog` and prints the answer file's bytes, as the reader does.
+    private func installStandInReader(in folder: URL, answerFile: URL, argsLog: URL) throws {
+        let reader = folder
+            .appendingPathComponent("git/github.com/bradley-mankoff/pi-chains/bin/pi-chains-usage.mjs")
+        try FileManager.default.createDirectory(
+            at: reader.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let script = """
+        import { readFileSync, writeFileSync } from "node:fs";
+        writeFileSync(\(quoted(argsLog.path)), JSON.stringify(process.argv.slice(2)));
+        process.stdout.write(readFileSync(\(quoted(answerFile.path)), "utf8"));
+        """
+        try Data(script.utf8).write(to: reader)
+    }
+
+    private func quoted(_ path: String) -> String {
+        "\"" + path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
+
+    private func recordedArguments(_ argsLog: URL) throws -> [String] {
+        let data = try Data(contentsOf: argsLog)
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String])
+    }
+
+    /// Field-by-field equality of two Snapshot documents: structure and
+    /// strings exact, numbers to a billionth (a balance's remainder read
+    /// from the reader and one subtracted by the old builder differ in
+    /// the last bits), ignoring the run's own `generatedAt` and a
+    /// figures item's countdown text and colour.
+    private func assertMatchesExpected(_ actual: Data, expected: Data, file: StaticString = #filePath, line: UInt = #line) throws {
+        func stripped(_ data: Data) throws -> Any {
+            let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            var copy = root
+            copy["generatedAt"] = nil
+            if var sections = copy["sections"] as? [[String: Any]] {
+                for index in sections.indices where sections[index]["kind"] as? String == "figures" {
+                    guard var items = sections[index]["items"] as? [[String: Any]] else { continue }
+                    for itemIndex in items.indices {
+                        if var value = items[itemIndex]["value"] as? [String: Any] {
+                            // Text and colour both count down to the
+                            // expiry from the run's time (see above).
+                            value["text"] = nil
+                            value["color"] = nil
+                            items[itemIndex]["value"] = value
+                        }
+                    }
+                    sections[index]["items"] = items
+                }
+                copy["sections"] = sections
+            }
+            return copy
+        }
+        func compare(_ path: String, _ a: Any, _ b: Any) {
+            switch (a, b) {
+            case let (left as [String: Any], right as [String: Any]):
+                XCTAssertEqual(Set(left.keys), Set(right.keys), "\(path): keys", file: file, line: line)
+                for key in left.keys.sorted() {
+                    if let l = left[key], let r = right[key] { compare("\(path).\(key)", l, r) }
+                }
+            case let (left as [Any], right as [Any]):
+                XCTAssertEqual(left.count, right.count, "\(path): count", file: file, line: line)
+                for index in left.indices where index < right.count {
+                    compare("\(path)[\(index)]", left[index], right[index])
+                }
+            case let (left as NSNumber, right as NSNumber):
+                XCTAssertEqual(left.doubleValue, right.doubleValue, accuracy: 1e-9, "\(path)", file: file, line: line)
+            default:
+                XCTAssertEqual(String(describing: a), String(describing: b), "\(path)", file: file, line: line)
+            }
+        }
+        compare("$", try stripped(actual), try stripped(expected))
     }
 
     private func run(

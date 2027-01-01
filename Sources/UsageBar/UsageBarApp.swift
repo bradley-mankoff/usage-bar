@@ -16,7 +16,7 @@ struct UsageBarApp: App {
         MenuBarExtra {
             BarPopupView(model: store.model) {
                 HStack(spacing: 6) {
-                    // The person's own tap asks the providers at once,
+                    // The person's own tap asks the reader at once,
                     // even inside refreshSeconds; the limit binds the
                     // schedule.
                     Button("Refresh") { Task { await store.refresh(forceAsk: true) } }

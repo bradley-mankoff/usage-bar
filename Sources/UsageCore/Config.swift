@@ -5,7 +5,7 @@ import Foundation
 /// missing file, an unreadable one or a malformed key falls back to the
 /// default it would have had without a config file at all.
 public struct Config: Equatable, Sendable {
-    /// A usage source the bar can poll. The string values are the ones the
+    /// A usage source the bar can show. The string values are the ones the
     /// config file uses.
     public enum Provider: String, CaseIterable, Sendable {
         case claude
@@ -17,37 +17,15 @@ public struct Config: Equatable, Sendable {
         case tokenHarbor = "tokenharbor"
 
         /// Everything the Snapshot builder draws a provider by, from the
-        /// one lookup below: its card title, the windows its label reads,
-        /// the Snapshot item id each of its windows maps to, and how its
-        /// accounts are drawn. A provider is named in one case here, and
-        /// `SnapshotBuilder` reads these facts instead of switching on the
-        /// provider itself, so there is one switch on `Provider`.
+        /// one lookup below: its card title and the windows its label
+        /// reads, named by the reader's window ids (which are the Snapshot
+        /// item ids). `windowID` maps a window id as an old poll reports
+        /// it to that same Snapshot id, for the poll the demo still
+        /// draws; the reader's ids need no mapping.
         struct Facts {
             let title: String
             let menuBarWindowIDs: [String]
-            /// Maps a window id as the provider reports it to the Snapshot
-            /// item id the builder (and `five_hour`/`weekly` readers) use.
             let windowID: @Sendable (UsageWindow) -> String
-            let accounts: Accounts
-
-            /// How a provider's poll becomes accounts, and the fixed facts
-            /// each kind carries: a subscription is one account with a
-            /// fixed section id and pi logins; Codex is one account per
-            /// seat, its section id and pi login made from the seat's
-            /// login; OpenRouter and Token Harbor are one account per login,
-            /// its section id and pi login the login's own name.
-            enum Accounts {
-                case subscription(
-                    sectionID: String, piProviders: [String],
-                    result: @Sendable (Poll) -> Result<SubscriptionUsage, Error>?
-                )
-                case codexSeats(sectionID: @Sendable (String) -> String)
-                case credits(
-                    subtitle: String,
-                    result: @Sendable (Poll) -> [LoginPoll<OpenRouter.Credits>]
-                )
-                case tokenHarborLogins(result: @Sendable (Poll) -> [LoginPoll<SubscriptionUsage>])
-            }
         }
 
         var facts: Facts {
@@ -55,70 +33,44 @@ public struct Config: Equatable, Sendable {
             case .claude:
                 return Facts(
                     title: "Claude",
-                    menuBarWindowIDs: Claude.menuBarWindowIDs,
-                    windowID: { $0.id == "seven_day" ? "weekly" : $0.id },
-                    accounts: .subscription(
-                        sectionID: "claude",
-                        piProviders: ["anthropic", "claude-bridge"],
-                        result: { $0.claude }
-                    )
+                    menuBarWindowIDs: ["five_hour", "weekly"],
+                    windowID: { $0.id == "seven_day" ? "weekly" : $0.id }
                 )
             case .openCodeGo:
                 return Facts(
                     title: "OpenCode Go",
-                    menuBarWindowIDs: OpenCodeGo.menuBarWindowIDs,
-                    windowID: { $0.id == "rolling" ? "five_hour" : $0.id },
-                    accounts: .subscription(
-                        sectionID: "opencode-go",
-                        piProviders: ["opencode-go"],
-                        result: { $0.openCodeGo }
-                    )
+                    menuBarWindowIDs: ["five_hour", "weekly"],
+                    windowID: { $0.id == "rolling" ? "five_hour" : $0.id }
                 )
             case .gemini:
                 return Facts(
                     title: "Gemini",
-                    menuBarWindowIDs: Gemini.menuBarWindowIDs,
-                    windowID: { $0.id },
-                    accounts: .subscription(
-                        sectionID: "gemini",
-                        piProviders: ["antigravity"],
-                        result: { $0.gemini }
-                    )
+                    menuBarWindowIDs: ["five_hour", "weekly"],
+                    windowID: { $0.id }
                 )
             case .museCode:
                 return Facts(
                     title: "Muse Code",
-                    menuBarWindowIDs: MuseCode.menuBarWindowIDs,
-                    windowID: { $0.id },
-                    accounts: .subscription(
-                        sectionID: "muse",
-                        piProviders: ["muse-sdk"],
-                        result: { $0.museCode }
-                    )
+                    menuBarWindowIDs: ["five_hour", "weekly"],
+                    windowID: { $0.id }
                 )
             case .codex:
                 return Facts(
                     title: "Codex",
-                    menuBarWindowIDs: Codex.menuBarWindowIDs,
-                    windowID: { Self.codexWindowID($0) },
-                    accounts: .codexSeats(sectionID: { "codex:\($0)" })
+                    menuBarWindowIDs: ["five_hour", "weekly"],
+                    windowID: { Self.codexWindowID($0) }
                 )
             case .openRouter:
                 return Facts(
                     title: "OpenRouter",
                     menuBarWindowIDs: [OpenRouter.balanceWindowID],
-                    windowID: { $0.id },
-                    accounts: .credits(
-                        subtitle: "credits",
-                        result: { $0.openRouter }
-                    )
+                    windowID: { $0.id }
                 )
             case .tokenHarbor:
                 return Facts(
                     title: "Token Harbor",
-                    menuBarWindowIDs: TokenHarbor.menuBarWindowIDs,
-                    windowID: { $0.id },
-                    accounts: .tokenHarborLogins(result: { $0.tokenHarbor })
+                    menuBarWindowIDs: [TokenHarbor.weeklyWindowID],
+                    windowID: { $0.id }
                 )
             }
         }
@@ -198,11 +150,11 @@ public struct Config: Equatable, Sendable {
     /// The order named for the providers' cards. A provider it does not
     /// name still shows, after the named ones, in the default order.
     public var providers: [Provider]
-    /// Providers never polled or shown, even when `providers` names them;
-    /// their credentials are never read. Wins over `providers`.
+    /// Providers never asked of the reader or shown, even when
+    /// `providers` names them. Wins over `providers`.
     public var hidden: [Provider]
 
-    /// The providers the bar polls and draws, in card order: `providers`
+    /// The providers the bar draws, in card order: `providers`
     /// first, in its order and without repeats, then every other supported
     /// provider in the default order, leaving out `hidden`.
     public var shownProviders: [Provider] {
@@ -216,11 +168,13 @@ public struct Config: Equatable, Sendable {
 
     /// The provider whose first two windows make up the menu bar text.
     public var menuBar: Provider
-    /// pi's auth.json: the OAuth tokens and API keys for pi's providers.
+    /// pi's auth.json. The bar reads no sign-in from it: the folder
+    /// holding it is where pi-chains' reader is found and the folder
+    /// passed to the reader as its agent dir.
     public var piAuthFile: URL
-    /// How often every configured provider is polled, in seconds: from 60 to
+    /// How often the reader is asked, in seconds: from 60 to
     /// 3600. The Snapshot file is read by the status page and pi's footer, so
-    /// its numbers are no more than about a minute old, and the providers are
+    /// its numbers are no more than about a minute old, and the reader is
     /// never asked more often than that.
     public var refreshSeconds: Int
     /// Extra cards after the provider cards, each a title and the URL its

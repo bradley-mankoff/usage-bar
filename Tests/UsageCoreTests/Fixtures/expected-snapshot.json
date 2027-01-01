@@ -1,0 +1,341 @@
+{
+  "generatedAt" : "2026-12-13T18:00:00.000Z",
+  "label" : {
+    "color" : "green",
+    "text" : "12% · 40%"
+  },
+  "refreshSeconds" : 60,
+  "schema" : "bar-snapshot/1",
+  "sections" : [
+    {
+      "id" : "claude",
+      "items" : [
+        {
+          "fraction" : 0.12,
+          "id" : "five_hour",
+          "name" : "5 Hour",
+          "resetsAt" : "2026-12-13T21:00:00.000Z",
+          "value" : {
+            "color" : "green",
+            "text" : "12% used",
+            "unit" : "%",
+            "value" : 12
+          }
+        },
+        {
+          "fraction" : 0.40000000000000002,
+          "id" : "weekly",
+          "name" : "Weekly",
+          "resetsAt" : "2026-12-19T18:00:00.000Z",
+          "value" : {
+            "color" : "green",
+            "text" : "40% used",
+            "unit" : "%",
+            "value" : 40
+          }
+        },
+        {
+          "fraction" : 0.90000000000000002,
+          "id" : "seven_day_opus",
+          "name" : "Weekly Opus",
+          "resetsAt" : "2026-12-19T18:00:00.000Z",
+          "value" : {
+            "color" : "red",
+            "text" : "90% used",
+            "unit" : "%",
+            "value" : 90
+          }
+        }
+      ],
+      "kind" : "meters",
+      "piProviders" : [
+        "anthropic",
+        "claude-bridge"
+      ],
+      "subtitle" : "Max",
+      "title" : "Claude"
+    },
+    {
+      "id" : "opencode-go",
+      "items" : [
+        {
+          "fraction" : 0.040000000000000001,
+          "id" : "five_hour",
+          "name" : "5 Hour",
+          "resetsAt" : "2026-12-13T19:30:00.000Z",
+          "value" : {
+            "color" : "green",
+            "text" : "4.0% used",
+            "unit" : "%",
+            "value" : 4
+          }
+        },
+        {
+          "fraction" : 0.17999999999999999,
+          "id" : "weekly",
+          "name" : "Weekly",
+          "resetsAt" : "2026-12-17T18:00:00.000Z",
+          "value" : {
+            "color" : "green",
+            "text" : "18% used",
+            "unit" : "%",
+            "value" : 18
+          }
+        },
+        {
+          "fraction" : 0.71999999999999997,
+          "id" : "monthly",
+          "name" : "Monthly",
+          "resetsAt" : "2027-01-02T18:00:00.000Z",
+          "value" : {
+            "color" : "orange",
+            "text" : "72% used",
+            "unit" : "%",
+            "value" : 72
+          }
+        }
+      ],
+      "kind" : "meters",
+      "piProviders" : [
+        "opencode-go"
+      ],
+      "title" : "OpenCode Go"
+    },
+    {
+      "id" : "gemini",
+      "items" : [
+        {
+          "fraction" : 0.22,
+          "id" : "five_hour",
+          "name" : "5 Hour",
+          "resetsAt" : "2026-12-13T20:00:00.000Z",
+          "value" : {
+            "color" : "green",
+            "text" : "22% used",
+            "unit" : "%",
+            "value" : 22
+          }
+        },
+        {
+          "fraction" : 0.46999999999999997,
+          "id" : "weekly",
+          "name" : "Weekly",
+          "resetsAt" : "2026-12-18T18:00:00.000Z",
+          "value" : {
+            "color" : "green",
+            "text" : "47% used",
+            "unit" : "%",
+            "value" : 47
+          }
+        }
+      ],
+      "kind" : "meters",
+      "piProviders" : [
+        "antigravity"
+      ],
+      "title" : "Gemini"
+    },
+    {
+      "id" : "muse",
+      "items" : [
+        {
+          "fraction" : 0.10000000000000001,
+          "id" : "five_hour",
+          "name" : "5 Hour",
+          "resetsAt" : "2026-12-13T20:08:00.000Z",
+          "value" : {
+            "color" : "green",
+            "text" : "10% used",
+            "unit" : "%",
+            "value" : 10
+          }
+        },
+        {
+          "fraction" : 0.13,
+          "id" : "weekly",
+          "name" : "Weekly",
+          "resetsAt" : "2026-12-20T02:00:00.000Z",
+          "value" : {
+            "color" : "green",
+            "text" : "13% used",
+            "unit" : "%",
+            "value" : 13
+          }
+        }
+      ],
+      "kind" : "meters",
+      "piProviders" : [
+        "muse-sdk"
+      ],
+      "subtitle" : "Everyday Usage",
+      "title" : "Muse Code"
+    },
+    {
+      "id" : "codex:openai-codex",
+      "items" : [
+        {
+          "fraction" : 0.62,
+          "id" : "five_hour",
+          "name" : "5 Hour",
+          "resetsAt" : "2026-12-13T20:05:00.000Z",
+          "value" : {
+            "color" : "orange",
+            "text" : "62% used",
+            "unit" : "%",
+            "value" : 62
+          }
+        },
+        {
+          "fraction" : 0.31,
+          "id" : "weekly",
+          "name" : "Weekly",
+          "resetsAt" : "2026-12-18T18:00:00.000Z",
+          "value" : {
+            "color" : "green",
+            "text" : "31% used",
+            "unit" : "%",
+            "value" : 31
+          }
+        }
+      ],
+      "kind" : "meters",
+      "piProviders" : [
+        "openai-codex"
+      ],
+      "subtitle" : "a-seat@example.com",
+      "title" : "Codex"
+    },
+    {
+      "color" : "orange",
+      "id" : "codex:openai-codex-note",
+      "kind" : "notice",
+      "text" : "Your workspace is out of credits. Add credits to continue using Codex."
+    },
+    {
+      "id" : "codex:openai-codex-resets",
+      "items" : [
+        {
+          "id" : "reset-1",
+          "name" : "Full reset (Weekly + 5 hr)",
+          "value" : {
+            "color" : "orange",
+            "text" : "in 3h0m",
+            "until" : "2026-12-13T21:00:00.000Z"
+          }
+        },
+        {
+          "id" : "reset-2",
+          "name" : "Full reset (Weekly + 5 hr)",
+          "value" : {
+            "text" : "in 10d0h",
+            "until" : "2026-12-23T18:00:00.000Z"
+          }
+        }
+      ],
+      "kind" : "figures",
+      "title" : "2 resets available"
+    },
+    {
+      "id" : "codex:codex-b",
+      "items" : [
+        {
+          "fraction" : 0.20000000000000001,
+          "id" : "five_hour",
+          "name" : "5 Hour",
+          "resetsAt" : "2026-12-13T19:00:00.000Z",
+          "value" : {
+            "color" : "green",
+            "text" : "20% used",
+            "unit" : "%",
+            "value" : 20
+          }
+        },
+        {
+          "fraction" : 0.10000000000000001,
+          "id" : "weekly",
+          "name" : "Weekly",
+          "resetsAt" : "2026-12-16T18:00:00.000Z",
+          "value" : {
+            "color" : "green",
+            "text" : "10% used",
+            "unit" : "%",
+            "value" : 10
+          }
+        }
+      ],
+      "kind" : "meters",
+      "piProviders" : [
+        "codex-b"
+      ],
+      "subtitle" : "b-seat@example.com",
+      "title" : "Codex"
+    },
+    {
+      "id" : "openrouter",
+      "items" : [
+        {
+          "fraction" : 0.16850000000000001,
+          "id" : "balance",
+          "name" : "Balance",
+          "value" : {
+            "color" : "green",
+            "text" : "$16.63 left of $20.00",
+            "value" : 16.629999999999999
+          }
+        }
+      ],
+      "kind" : "meters",
+      "piProviders" : [
+        "openrouter"
+      ],
+      "subtitle" : "credits",
+      "title" : "OpenRouter (openrouter)"
+    },
+    {
+      "id" : "orfree",
+      "items" : [
+        {
+          "fraction" : 0.10000000000000001,
+          "id" : "balance",
+          "name" : "Balance",
+          "value" : {
+            "color" : "green",
+            "text" : "$9.00 left of $10.00",
+            "value" : 9
+          }
+        }
+      ],
+      "kind" : "meters",
+      "piProviders" : [
+        "orfree"
+      ],
+      "subtitle" : "credits",
+      "title" : "OpenRouter (orfree)"
+    },
+    {
+      "id" : "tokenharbor",
+      "items" : [
+        {
+          "fraction" : 0.16,
+          "id" : "weekly",
+          "name" : "Weekly",
+          "resetsAt" : "2026-12-19T18:00:00.000Z",
+          "value" : {
+            "color" : "green",
+            "text" : "16% used",
+            "unit" : "%",
+            "value" : 16
+          }
+        }
+      ],
+      "kind" : "meters",
+      "piProviders" : [
+        "tokenharbor"
+      ],
+      "subtitle" : "Agent Pass",
+      "title" : "Token Harbor"
+    }
+  ],
+  "source" : "usage-bar",
+  "title" : "Usage"
+}

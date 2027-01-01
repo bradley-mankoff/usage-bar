@@ -1,0 +1,177 @@
+{
+  "schema": "pi-chains-usage/1",
+  "checkedAt": "2026-12-13T17:59:30.000Z",
+  "logins": [
+    {
+      "id": "claude",
+      "provider": "claude",
+      "piLogins": ["anthropic", "claude-bridge"],
+      "plan": "max",
+      "accountName": null,
+      "api": null,
+      "answersCarryUsage": true,
+      "checkOnAsk": false,
+      "watchWindowId": "five_hour",
+      "windows": [
+        {"id": "five_hour", "percentUsed": 12, "resetsAt": "2026-12-13T21:00:00.000Z", "checkedAt": "2026-12-13T17:59:00.000Z"},
+        {"id": "weekly", "percentUsed": 40, "resetsAt": "2026-12-19T18:00:00.000Z", "checkedAt": "2026-12-13T17:59:00.000Z"},
+        {"id": "seven_day_opus", "percentUsed": 90, "resetsAt": "2026-12-19T18:00:00.000Z", "checkedAt": "2026-12-13T17:59:00.000Z"}
+      ],
+      "balance": null,
+      "planExhausted": null,
+      "freeAllowance": null,
+      "check": {"state": "good", "checkedAt": "2026-12-13T17:59:00.000Z"}
+    },
+    {
+      "id": "opencode-go",
+      "provider": "opencode-go",
+      "piLogins": ["opencode-go"],
+      "plan": null,
+      "accountName": null,
+      "api": null,
+      "answersCarryUsage": false,
+      "checkOnAsk": false,
+      "watchWindowId": "five_hour",
+      "windows": [
+        {"id": "five_hour", "percentUsed": 4, "resetsAt": "2026-12-13T19:30:00.000Z", "checkedAt": "2026-12-13T17:59:00.000Z"},
+        {"id": "weekly", "percentUsed": 18, "resetsAt": "2026-12-17T18:00:00.000Z", "checkedAt": "2026-12-13T17:59:00.000Z"},
+        {"id": "monthly", "percentUsed": 72, "resetsAt": "2027-01-02T18:00:00.000Z", "checkedAt": "2026-12-13T17:59:00.000Z"}
+      ],
+      "balance": null,
+      "planExhausted": null,
+      "freeAllowance": null,
+      "check": {"state": "good", "checkedAt": "2026-12-13T17:59:00.000Z"}
+    },
+    {
+      "id": "gemini",
+      "provider": "gemini",
+      "piLogins": ["antigravity"],
+      "plan": null,
+      "accountName": null,
+      "api": null,
+      "answersCarryUsage": false,
+      "checkOnAsk": true,
+      "watchWindowId": "weekly",
+      "windows": [
+        {"id": "five_hour", "percentUsed": 22, "resetsAt": "2026-12-13T20:00:00.000Z", "checkedAt": "2026-12-13T17:59:00.000Z"},
+        {"id": "weekly", "percentUsed": 47, "resetsAt": "2026-12-18T18:00:00.000Z", "checkedAt": "2026-12-13T17:59:00.000Z"}
+      ],
+      "balance": null,
+      "planExhausted": null,
+      "freeAllowance": null,
+      "check": {"state": "good", "checkedAt": "2026-12-13T17:59:00.000Z"}
+    },
+    {
+      "id": "muse",
+      "provider": "muse",
+      "piLogins": ["muse-sdk"],
+      "plan": "Everyday Usage",
+      "accountName": null,
+      "api": "muse-code-sdk",
+      "answersCarryUsage": false,
+      "checkOnAsk": true,
+      "watchWindowId": "five_hour",
+      "windows": [
+        {"id": "five_hour", "percentUsed": 10, "resetsAt": "2026-12-13T20:08:00.000Z", "checkedAt": "2026-12-13T17:59:00.000Z"},
+        {"id": "weekly", "percentUsed": 13, "resetsAt": "2026-12-20T02:00:00.000Z", "checkedAt": "2026-12-13T17:59:00.000Z"}
+      ],
+      "balance": null,
+      "planExhausted": null,
+      "freeAllowance": null,
+      "check": {"state": "good", "checkedAt": "2026-12-13T17:59:00.000Z"}
+    },
+    {
+      "id": "codex:codex-b",
+      "provider": "codex",
+      "piLogins": ["codex-b"],
+      "plan": "plus",
+      "accountName": "b-seat@example.com",
+      "api": null,
+      "answersCarryUsage": true,
+      "checkOnAsk": false,
+      "watchWindowId": "five_hour",
+      "windows": [
+        {"id": "five_hour", "percentUsed": 20, "resetsAt": "2026-12-13T19:00:00.000Z", "checkedAt": "2026-12-13T17:59:00.000Z"},
+        {"id": "weekly", "percentUsed": 10, "resetsAt": "2026-12-16T18:00:00.000Z", "checkedAt": "2026-12-13T17:59:00.000Z"}
+      ],
+      "balance": null,
+      "planExhausted": null,
+      "freeAllowance": null,
+      "check": {"state": "good", "checkedAt": "2026-12-13T17:59:00.000Z"}
+    },
+    {
+      "id": "codex:openai-codex",
+      "provider": "codex",
+      "piLogins": ["openai-codex"],
+      "plan": "plus",
+      "accountName": "a-seat@example.com",
+      "api": null,
+      "answersCarryUsage": true,
+      "checkOnAsk": false,
+      "watchWindowId": "five_hour",
+      "windows": [
+        {"id": "five_hour", "percentUsed": 62, "resetsAt": "2026-12-13T20:05:00.000Z", "checkedAt": "2026-12-13T17:59:00.000Z"},
+        {"id": "weekly", "percentUsed": 31, "resetsAt": "2026-12-18T18:00:00.000Z", "checkedAt": "2026-12-13T17:59:00.000Z"}
+      ],
+      "balance": null,
+      "planExhausted": null,
+      "freeAllowance": null,
+      "resetCredits": [
+        {"title": "Full reset (Weekly + 5 hr)", "expiresAt": "2026-12-13T21:00:00.000Z"},
+        {"title": "Full reset (Weekly + 5 hr)", "expiresAt": "2026-12-23T18:00:00.000Z"}
+      ],
+      "note": "Your workspace is out of credits. Add credits to continue using Codex.",
+      "check": {"state": "good", "checkedAt": "2026-12-13T17:59:00.000Z"}
+    },
+    {
+      "id": "openrouter:openrouter",
+      "provider": "openrouter",
+      "piLogins": ["openrouter"],
+      "plan": null,
+      "accountName": null,
+      "api": null,
+      "answersCarryUsage": false,
+      "checkOnAsk": false,
+      "watchWindowId": "balance",
+      "windows": [],
+      "balance": {"remaining": 16.63, "totalCredits": 20, "totalUsage": 3.37, "checkedAt": "2026-12-13T17:59:00.000Z"},
+      "planExhausted": null,
+      "freeAllowance": null,
+      "check": {"state": "good", "checkedAt": "2026-12-13T17:59:00.000Z"}
+    },
+    {
+      "id": "openrouter:orfree",
+      "provider": "openrouter",
+      "piLogins": ["orfree"],
+      "plan": null,
+      "accountName": null,
+      "api": null,
+      "answersCarryUsage": false,
+      "checkOnAsk": false,
+      "watchWindowId": "balance",
+      "windows": [],
+      "balance": {"remaining": 9, "totalCredits": 10, "totalUsage": 1, "checkedAt": "2026-12-13T17:59:00.000Z"},
+      "planExhausted": null,
+      "freeAllowance": null,
+      "check": {"state": "good", "checkedAt": "2026-12-13T17:59:00.000Z"}
+    },
+    {
+      "id": "tokenharbor:tokenharbor",
+      "provider": "tokenharbor",
+      "piLogins": ["tokenharbor"],
+      "plan": "Agent Pass",
+      "accountName": null,
+      "api": null,
+      "answersCarryUsage": false,
+      "checkOnAsk": false,
+      "watchWindowId": "weekly",
+      "windows": [
+        {"id": "weekly", "percentUsed": 16, "resetsAt": "2026-12-19T18:00:00.000Z", "checkedAt": "2026-12-13T17:59:00.000Z"}
+      ],
+      "balance": null,
+      "planExhausted": null,
+      "freeAllowance": {"spent": false, "percentUsed": 0, "resetsAt": "2026-12-19T18:00:00.000Z", "checkedAt": "2026-12-13T17:59:00.000Z"},
+      "check": {"state": "good", "checkedAt": "2026-12-13T17:59:00.000Z"}
+    }
+  ]
+}

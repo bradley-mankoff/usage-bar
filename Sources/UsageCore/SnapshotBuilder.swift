@@ -50,50 +50,93 @@ public struct UsageSnapshot: Sendable {
     }
 }
 
-/// The Snapshot builder: the one function the app, the snapshot program and
-/// the tests call to turn the configuration, each provider's result, the
-/// Codex seats and the time into the Snapshot they all show, so the menu,
-/// the file and the program cannot drift. The app passes its held results
-/// (Claude's last good numbers carry through as they do into the menu); the
-/// snapshot program passes one fresh poll.
+/// The Snapshot builder: the one function the app, the snapshot program
+/// and the tests call to turn the configuration, the reader's answer (or
+/// the reason it could not be asked) and the time into the Snapshot they
+/// all show, so the menu, the file and the program cannot drift. The app
+/// passes the last decoded answer it holds; the snapshot program passes
+/// the one answer it asked for.
 ///
 /// Sections follow the shown providers' order, Codex seats sorted by
-/// email as today, links last. A missing or expired sign-in (a nil result)
-/// has no section, as in the menu; another failure is a red notice naming
-/// the account and the plain error. Nothing taken from a credential appears
-/// except a Codex seat's email and its pi login name, as the menu shows
-/// them today.
+/// email, links last, and a reader that could not be asked puts one red
+/// `pi-chains` notice first, above whatever cards the held answer still
+/// shows. A login the reader calls signed out has no card; one whose
+/// check failed but kept numbers shows them; one whose check failed with
+/// none is a red notice with the reader's reason. A login of a provider
+/// this bar does not know is skipped, and the other cards go on showing.
+/// Muse Code is the exception only to a good check: with no window it
+/// has no card, as before, but a failed check with no numbers is a red
+/// notice like any other login's.
 public enum SnapshotBuilder {
-    public static func build(config: Config, poll: Poll, now: Date) -> UsageSnapshot {
-        build(config: config, poll: poll, now: now, firstFetchDone: true)
+    public static func build(
+        config: Config, answer: PiChainsAnswer?, readerError: PiChainsReaderError?, now: Date
+    ) -> UsageSnapshot {
+        build(config: config, answer: answer, readerError: readerError, now: now, firstFetchDone: true)
     }
 
-    /// The Snapshot before the first poll has answered: the same
-    /// sections an empty poll builds (the configured links, and no
+    /// The Snapshot drawn from an old poll, for the demo program, which
+    /// still draws a fixed poll until it moves to a fixed reader answer.
+    /// The poll becomes the answer it would have been, and the same
+    /// drawing follows.
+    public static func build(config: Config, poll: Poll, now: Date) -> UsageSnapshot {
+        build(config: config, answer: Self.answer(from: poll), readerError: nil, now: now, firstFetchDone: true)
+    }
+
+    /// The Snapshot before the first ask has answered: the same
+    /// sections an empty answer builds (the configured links, and no
     /// account yet), but its label is the ellipsis the menu bar showed
-    /// from launch until the first poll answered. The app hands this
+    /// from launch until the first ask answered. The app hands this
     /// Snapshot to bar-kit's model when it creates the store, because
     /// bar-kit's label view draws nothing while the model holds no
     /// Snapshot at all — a blank menu bar item cannot be clicked, so
     /// Quit would be unreachable until the first refresh finished.
     public static func buildBeforeFirstPoll(config: Config, now: Date) -> UsageSnapshot {
-        build(config: config, poll: Poll(), now: now, firstFetchDone: false)
+        build(config: config, answer: nil, readerError: nil, now: now, firstFetchDone: false)
+    }
+
+    /// What one login draws under this Bead's rules: nothing when signed
+    /// out, and no card for Muse Code when a good check reports no
+    /// window; its numbers when the check is good or failed with kept
+    /// numbers; and a failure with the reader's reason when the check
+    /// failed with none.
+    private enum Draw: Equatable {
+        case hidden
+        case show
+        case failure(String)
+    }
+
+    private static func draw(login: PiChainsAnswer.Login, provider: Config.Provider) -> Draw {
+        if login.check.state == "signed-out" { return .hidden }
+        let hasNumbers = !login.windows.isEmpty || login.balance != nil
+        // The Muse Code exception is only for a good check: a null
+        // allowance arrives signed-out (hidden above), while a failed
+        // check with no kept numbers falls through to its red notice.
+        if provider == .museCode && login.check.state == "good" && !hasNumbers { return .hidden }
+        if login.check.state == "good" { return .show }
+        return hasNumbers
+            ? .show
+            : .failure(login.check.reason ?? "pi-chains could not check this login")
     }
 
     private static func build(
-        config: Config, poll: Poll, now: Date, firstFetchDone: Bool
+        config: Config, answer: PiChainsAnswer?, readerError: PiChainsReaderError?,
+        now: Date, firstFetchDone: Bool
     ) -> UsageSnapshot {
-        var builder = Builder()
-        let codexSeats = poll.codexSeats.sorted { $0.email < $1.email }
+        var sections: [SnapshotSection] = []
+        var piProvidersBySectionID: [String: [String]] = [:]
+        if let readerError {
+            sections.append(.notice(NoticeSection(
+                id: "pi-chains", title: "pi-chains",
+                text: readerError.snapshotText, color: .red
+            )))
+        }
+
         // The label's windows come out of the same pass that builds each
-        // provider's section. How a provider is drawn — its section id,
-        // piProviders, window-id mapping, title and which poll result is
-        // its account — is its `facts` on Config.Provider, the one lookup;
-        // this loop only follows the shape those facts declare.
+        // provider's section. A single-login provider's label is its one
+        // login, shown or not; Codex's is its first seat by email; the
+        // login-per-name providers' is their first showing login. Title
+        // and label windows are the provider's `facts`, the one lookup.
         var labelWindows: [UsageWindow]?
-        // The label reads the first account that shows, in card order: a
-        // provider with several logins labels itself with its first
-        // showing one, and the ones after it leave the label alone.
         var labelDecided = false
         func takeLabel(_ windows: [UsageWindow]?, when isLabelProvider: Bool) {
             guard isLabelProvider, !labelDecided else { return }
@@ -101,68 +144,107 @@ public enum SnapshotBuilder {
             labelDecided = true
         }
 
+        let logins = answer?.logins ?? []
         for provider in config.shownProviders {
             let facts = provider.facts
             let isLabelProvider = provider == config.menuBar
-            switch facts.accounts {
-            case .subscription(let sectionID, let piProviders, let result):
-                let usage = builder.appendSubscription(
-                    account: .init(id: sectionID, title: facts.title, fallbackSubtitle: nil),
-                    result: result(poll),
-                    windowID: facts.windowID,
-                    piProviders: piProviders
-                )
-                takeLabel(usage?.windows, when: isLabelProvider)
-            case .codexSeats(let seatSectionID):
-                for (index, seat) in codexSeats.enumerated() {
-                    let sectionID = seatSectionID(seat.login)
-                    let usage = builder.appendSubscription(
-                        account: .init(id: sectionID, title: facts.title, fallbackSubtitle: seat.email),
-                        result: seat.result,
-                        windowID: facts.windowID,
-                        piProviders: [seat.login]
-                    )
-                    // A Codex label reads the first seat, seats sorted by email.
-                    if index == 0 { takeLabel(usage?.windows, when: isLabelProvider) }
-                    guard let usage, !usage.resetCredits.isEmpty else { continue }
-                    builder.append(.figures(resetCreditsSection(id: sectionID, credits: usage.resetCredits, now: now)))
+            var providerLogins = logins.filter { $0.provider == provider.rawValue }
+            switch provider {
+            case .codex:
+                providerLogins.sort { seatEmail($0) < seatEmail($1) }
+            case .openRouter, .tokenHarbor:
+                providerLogins.sort { $0.piLoginName < $1.piLoginName }
+            default:
+                break
+            }
+            let showing = providerLogins.filter { draw(login: $0, provider: provider) != .hidden }.count
+
+            for (index, login) in providerLogins.enumerated() {
+                let drawn = draw(login: login, provider: provider)
+                let sectionID = sectionID(provider: provider, login: login)
+                let title = cardTitle(provider: provider, providerTitle: facts.title, login: login, showing: showing)
+
+                switch drawn {
+                case .hidden:
+                    break
+                case .failure(let reason):
+                    sections.append(.notice(NoticeSection(
+                        id: sectionID, title: title,
+                        subtitle: fallbackSubtitle(provider: provider, login: login),
+                        text: reason, color: .red
+                    )))
+                case .show where provider == .openRouter:
+                    let items = login.balance.map { balance -> [MeterItem] in
+                        [MeterItem(
+                            id: OpenRouter.balanceWindowID, name: "Balance",
+                            fraction: balance.usedFraction,
+                            value: SnapshotValue(
+                                text: "$\(dollarText(balance.remaining)) left of $\(dollarText(balance.totalCredits))",
+                                value: balance.remaining,
+                                color: balance.usedFraction.map(color(for:))
+                            )
+                        )]
+                    } ?? []
+                    sections.append(.meters(MetersSection(
+                        id: sectionID, title: title, subtitle: "credits", items: items
+                    )))
+                    piProvidersBySectionID[sectionID] = login.piLogins
+                    if items.isEmpty {
+                        sections.append(.notice(NoticeSection(
+                            id: "\(sectionID)-no-windows",
+                            text: "No rate-limit windows reported.", color: .gray
+                        )))
+                    }
+                case .show:
+                    sections.append(.meters(MetersSection(
+                        id: sectionID, title: title,
+                        subtitle: subtitle(provider: provider, login: login),
+                        items: login.windows.map { window in
+                            MeterItem(
+                                id: window.id, name: windowLabel(window.id),
+                                fraction: window.usedFraction,
+                                value: SnapshotValue(
+                                    text: "\(percentText(window.usedFraction)) used",
+                                    value: window.usedFraction * 100,
+                                    unit: "%",
+                                    color: color(for: window.usedFraction)
+                                ),
+                                resetsAt: millisecondDate(window.resetsAt)
+                            )
+                        }
+                    )))
+                    piProvidersBySectionID[sectionID] = login.piLogins
+                    if let note = login.note {
+                        sections.append(.notice(NoticeSection(
+                            id: "\(sectionID)-note", text: note, color: .orange
+                        )))
+                    }
+                    if login.windows.isEmpty {
+                        sections.append(.notice(NoticeSection(
+                            id: "\(sectionID)-no-windows",
+                            text: "No rate-limit windows reported.", color: .gray
+                        )))
+                    }
+                    if provider == .codex && !login.resetCredits.isEmpty {
+                        sections.append(.figures(resetCreditsSection(
+                            id: sectionID, credits: login.resetCredits, now: now)))
+                    }
                 }
-            case .credits(let subtitle, let result):
-                let logins = result(poll)
-                let showing = logins.filter { $0.result != nil }.count
-                for login in logins {
-                    let credits = builder.appendOpenRouter(
-                        account: .init(
-                            id: login.login,
-                            title: cardTitle(facts.title, login: login.login, showing: showing),
-                            fallbackSubtitle: subtitle
-                        ),
-                        result: login.result,
-                        piProviders: [login.login]
-                    )
-                    if login.result != nil { takeLabel(credits?.window.map { [$0] }, when: isLabelProvider) }
-                }
-            case .tokenHarborLogins(let result):
-                let logins = result(poll)
-                let showing = logins.filter { $0.result != nil }.count
-                for login in logins {
-                    let usage = builder.appendSubscription(
-                        account: .init(
-                            id: login.login,
-                            title: cardTitle(facts.title, login: login.login, showing: showing),
-                            fallbackSubtitle: nil
-                        ),
-                        result: login.result,
-                        windowID: facts.windowID,
-                        piProviders: [login.login]
-                    )
-                    if login.result != nil { takeLabel(usage?.windows, when: isLabelProvider) }
+
+                let candidate: [UsageWindow]? = drawn == .show
+                    ? labelWindowsFor(provider: provider, login: login)
+                    : nil
+                switch provider {
+                case .claude, .gemini, .museCode, .codex:
+                    if index == 0 { takeLabel(candidate, when: isLabelProvider) }
+                case .openCodeGo, .openRouter, .tokenHarbor:
+                    if drawn != .hidden { takeLabel(candidate, when: isLabelProvider) }
                 }
             }
         }
 
         if !config.links.isEmpty {
-            builder.append(.links(LinksSection(items: linkItems(config.links))))
+            sections.append(.links(LinksSection(items: linkItems(config.links))))
         }
 
         // The Snapshot JSON carries whole seconds, so the built
@@ -176,138 +258,202 @@ public enum SnapshotBuilder {
             generatedAt: generatedAt,
             refreshSeconds: config.refreshSeconds,
             label: label(config: config, windows: labelWindows, firstFetchDone: firstFetchDone),
-            sections: builder.sections
+            sections: sections
         )
         return UsageSnapshot(
             snapshot: snapshot,
-            piProvidersBySectionID: builder.piProvidersBySectionID
+            piProvidersBySectionID: piProvidersBySectionID
         )
     }
 
-    /// The sections gathered so far and which pi logins each meters section
-    /// covers, so the two travel together while the Snapshot is built
-    /// instead of being passed from helper to helper.
-    private struct Builder {
-        /// One account as its section names it: the section id, the heading,
-        /// and the subtitle shown when the account reports no plan.
-        struct Account {
-            let id: String
-            let title: String
-            let fallbackSubtitle: String?
+    /// The section id a login's card carries: the fixed ids as before,
+    /// `codex:<login>` per seat, the bare pi login name for OpenRouter
+    /// and Token Harbor, and the reader id for OpenCode Go, so a second
+    /// OpenCode Go login keeps its own id.
+    private static func sectionID(provider: Config.Provider, login: PiChainsAnswer.Login) -> String {
+        switch provider {
+        case .claude: return "claude"
+        case .gemini: return "gemini"
+        case .museCode: return "muse"
+        case .openCodeGo: return login.id
+        case .codex: return "codex:\(login.piLoginName)"
+        case .openRouter, .tokenHarbor: return login.piLoginName
         }
+    }
 
-        private(set) var sections: [SnapshotSection] = []
-        private(set) var piProvidersBySectionID: [String: [String]] = [:]
+    /// A Codex seat's email, its subtitle and its sort key.
+    private static func seatEmail(_ login: PiChainsAnswer.Login) -> String {
+        login.accountName ?? login.piLoginName
+    }
 
-        mutating func append(_ section: SnapshotSection) {
-            sections.append(section)
+    /// The subtitle a showing card carries: the plan as the menu showed
+    /// it (Claude's capitalised here, because the reader gives it in
+    /// lower case), a seat's email, or nothing.
+    private static func subtitle(provider: Config.Provider, login: PiChainsAnswer.Login) -> String? {
+        switch provider {
+        case .claude:
+            return login.plan.map { $0.capitalized }
+        case .codex:
+            return seatEmail(login)
+        default:
+            // OpenRouter never reaches here: its balance card is drawn
+            // by its own case above, with the "credits" subtitle.
+            return login.plan
         }
+    }
 
-        // MARK: - Subscription sections
+    /// The subtitle a failure notice carries: a seat's email and
+    /// OpenRouter's "credits", as failures showed before; nothing else.
+    private static func fallbackSubtitle(provider: Config.Provider, login: PiChainsAnswer.Login) -> String? {
+        switch provider {
+        case .codex:
+            return seatEmail(login)
+        case .openRouter:
+            return "credits"
+        default:
+            return nil
+        }
+    }
 
-        /// Appends one account's section: nothing for a nil result (no sign-in,
-        /// or an expired one), a red notice for another failure, and a meters
-        /// section for a success, followed where the menu shows them by the
-        /// subscription note as an orange notice and, for a signed-in account
-        /// with no windows, the menu's "No rate-limit windows reported." as a
-        /// gray notice. Both notices are bar-kit types with no title of their
-        /// own, so they survive `Snapshot.decode` and draw under the account's
-        /// meters without repeating its heading; the note notice also covers a
-        /// seat with no meter item to carry a note. Returns the successful
-        /// usage, if any, so Codex seats can follow with their banked resets.
-        @discardableResult
-        mutating func appendSubscription(
-            account: Account,
-            result: Result<SubscriptionUsage, Error>?,
-            windowID: (UsageWindow) -> String,
-            piProviders: [String]
-        ) -> SubscriptionUsage? {
-            guard let result else { return nil }
-            let id = account.id, title = account.title
+    /// A card's heading: the provider's title, and the pi login in
+    /// parentheses when more than one login of a login-per-name provider
+    /// shows, so two OpenRouter cards read "OpenRouter (openrouter)" and
+    /// "OpenRouter (orfree)". One showing login keeps the plain title.
+    private static func cardTitle(
+        provider: Config.Provider, providerTitle: String,
+        login: PiChainsAnswer.Login, showing: Int
+    ) -> String {
+        switch provider {
+        case .openCodeGo, .openRouter, .tokenHarbor:
+            return showing > 1 ? "\(providerTitle) (\(login.piLoginName))" : providerTitle
+        default:
+            return providerTitle
+        }
+    }
+
+    /// The windows the menu bar label reads from one showing login, in
+    /// reader window ids: its windows, or its balance as the one
+    /// `balance` window OpenRouter's label shows.
+    private static func labelWindowsFor(
+        provider: Config.Provider, login: PiChainsAnswer.Login
+    ) -> [UsageWindow]? {
+        if provider == .openRouter {
+            return login.balance?.usedFraction.map {
+                [UsageWindow(id: OpenRouter.balanceWindowID, label: "Balance", usedFraction: $0, resetsAt: nil)]
+            }
+        }
+        return login.windows.map {
+            UsageWindow(id: $0.id, label: windowLabel($0.id), usedFraction: $0.usedFraction, resetsAt: $0.resetsAt)
+        }
+    }
+
+    /// The display name of a reader window id, as the menus named the
+    /// same windows from the providers' own replies.
+    private static func windowLabel(_ id: String) -> String {
+        switch id {
+        case "five_hour": return "5 Hour"
+        case "weekly": return "Weekly"
+        case "monthly": return "Monthly"
+        case "seven_day_opus": return "Weekly Opus"
+        case "seven_day_sonnet": return "Weekly Sonnet"
+        default: return id.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+
+    // MARK: - An old poll as a reader answer, for the demo
+
+    /// An old poll as the reader answer it would have been: a success is
+    /// a good check with its windows (ids mapped to the reader's), a
+    /// failure a failed check with the old error's words as its reason,
+    /// and a nil result a signed-out login with no card. The demo draws
+    /// through this until it draws a fixed reader answer of its own.
+    private static func answer(from poll: Poll) -> PiChainsAnswer {
+        func subscriptionLogin(
+            provider: Config.Provider, id: String, piLogins: [String],
+            result: Result<SubscriptionUsage, Error>?, accountName: String? = nil
+        ) -> PiChainsAnswer.Login {
+            let check: PiChainsAnswer.Check
+            var windows: [PiChainsAnswer.Window] = []
+            var plan: String?
+            var note: String?
+            var resetCredits: [ResetCredit] = []
             switch result {
+            case nil:
+                check = PiChainsAnswer.Check(state: "signed-out", checkedAt: nil, reason: nil)
             case .failure(let error):
-                appendFailure(id: id, title: title, subtitle: account.fallbackSubtitle, error: error)
-                return nil
+                check = PiChainsAnswer.Check(
+                    state: "failed", checkedAt: nil, reason: error.localizedDescription)
             case .success(let usage):
-                sections.append(.meters(MetersSection(
-                    id: id, title: title, subtitle: usage.plan ?? account.fallbackSubtitle,
-                    items: usage.windows.map { window in
-                        MeterItem(
-                            id: windowID(window), name: window.label,
-                            fraction: window.usedFraction,
-                            value: SnapshotValue(
-                                text: "\(SnapshotBuilder.percentText(window.usedFraction)) used",
-                                value: window.usedFraction * 100,
-                                unit: "%",
-                                color: SnapshotBuilder.color(for: window.usedFraction)
-                            ),
-                            resetsAt: SnapshotBuilder.millisecondDate(window.resetsAt)
-                        )
-                    }
-                )))
-                piProvidersBySectionID[id] = piProviders
-                if let note = usage.note {
-                    sections.append(.notice(NoticeSection(
-                        id: "\(id)-note", text: note, color: .orange
-                    )))
+                check = PiChainsAnswer.Check(state: "good", checkedAt: nil, reason: nil)
+                windows = usage.windows.map { window in
+                    PiChainsAnswer.Window(
+                        id: provider.facts.windowID(window),
+                        usedFraction: window.usedFraction,
+                        resetsAt: window.resetsAt, checkedAt: nil)
                 }
-                if usage.windows.isEmpty {
-                    sections.append(.notice(NoticeSection(
-                        id: "\(id)-no-windows",
-                        text: "No rate-limit windows reported.", color: .gray
-                    )))
-                }
-                return usage
+                plan = usage.plan
+                note = usage.note
+                resetCredits = usage.resetCredits
             }
+            return PiChainsAnswer.Login(
+                id: id, provider: provider.rawValue, piLogins: piLogins,
+                plan: accountName == nil ? plan : nil, accountName: accountName,
+                windows: windows, balance: nil, check: check,
+                resetCredits: resetCredits, note: note)
         }
 
-        /// Appends the OpenRouter balance as a meters section, or a red notice
-        /// for a failure, and returns the credits it showed, if any. The
-        /// account carries the section id, title and subtitle from the
-        /// provider's facts; its fallback subtitle is the subtitle both
-        /// the meters section and a failure notice show.
-        @discardableResult
-        mutating func appendOpenRouter(
-            account: Account,
-            result: Result<OpenRouter.Credits, Error>?,
-            piProviders: [String]
-        ) -> OpenRouter.Credits? {
-            guard let result else { return nil }
-            switch result {
+        var logins: [PiChainsAnswer.Login] = []
+        if let claude = poll.claude {
+            logins.append(subscriptionLogin(
+                provider: .claude, id: "claude",
+                piLogins: ["anthropic", "claude-bridge"], result: claude))
+        }
+        if let go = poll.openCodeGo {
+            logins.append(subscriptionLogin(
+                provider: .openCodeGo, id: "opencode-go",
+                piLogins: ["opencode-go"], result: go))
+        }
+        if let gemini = poll.gemini {
+            logins.append(subscriptionLogin(
+                provider: .gemini, id: "gemini",
+                piLogins: ["antigravity"], result: gemini))
+        }
+        if let muse = poll.museCode {
+            logins.append(subscriptionLogin(
+                provider: .museCode, id: "muse",
+                piLogins: ["muse-sdk"], result: muse))
+        }
+        for seat in poll.codexSeats {
+            logins.append(subscriptionLogin(
+                provider: .codex, id: "codex:\(seat.login)",
+                piLogins: [seat.login], result: seat.result, accountName: seat.email))
+        }
+        for login in poll.openRouter {
+            let check: PiChainsAnswer.Check
+            var balance: PiChainsAnswer.Balance?
+            switch login.result {
+            case nil:
+                check = PiChainsAnswer.Check(state: "signed-out", checkedAt: nil, reason: nil)
             case .failure(let error):
-                appendFailure(
-                    id: account.id, title: account.title,
-                    subtitle: account.fallbackSubtitle, error: error
-                )
-                return nil
+                check = PiChainsAnswer.Check(
+                    state: "failed", checkedAt: nil, reason: error.localizedDescription)
             case .success(let credits):
-                sections.append(.meters(MetersSection(
-                    id: account.id, title: account.title, subtitle: account.fallbackSubtitle,
-                    items: [MeterItem(
-                        id: OpenRouter.balanceWindowID, name: "Balance",
-                        fraction: credits.usedFraction,
-                        value: SnapshotValue(
-                            text: "$\(SnapshotBuilder.dollarText(credits.remaining)) left of $\(SnapshotBuilder.dollarText(credits.totalCredits))",
-                            value: credits.remaining,
-                            color: credits.usedFraction.map(SnapshotBuilder.color(for:))
-                        )
-                    )]
-                )))
-                piProvidersBySectionID[account.id] = piProviders
-                return credits
+                check = PiChainsAnswer.Check(state: "good", checkedAt: nil, reason: nil)
+                balance = PiChainsAnswer.Balance(
+                    remaining: credits.remaining, totalCredits: credits.totalCredits,
+                    totalUsage: credits.totalUsage, checkedAt: nil)
             }
+            logins.append(PiChainsAnswer.Login(
+                id: "openrouter:\(login.login)", provider: Config.Provider.openRouter.rawValue,
+                piLogins: [login.login], plan: nil, accountName: nil,
+                windows: [], balance: balance, check: check))
         }
-
-        /// One account's failure as a red notice naming the account and the
-        /// plain error, shared by the subscription and OpenRouter sections.
-        private mutating func appendFailure(
-            id: String, title: String, subtitle: String?, error: Error
-        ) {
-            append(.notice(NoticeSection(
-                id: id, title: title, subtitle: subtitle,
-                text: error.localizedDescription, color: .red
-            )))
+        for login in poll.tokenHarbor {
+            logins.append(subscriptionLogin(
+                provider: .tokenHarbor, id: "tokenharbor:\(login.login)",
+                piLogins: [login.login], result: login.result))
         }
+        return PiChainsAnswer(checkedAt: nil, logins: logins)
     }
 
     /// A seat's banked resets as figures following its meters: each named
@@ -340,14 +486,6 @@ public enum SnapshotBuilder {
               expiresAt.timeIntervalSince(now) < 2 * 86400
         else { return nil }
         return .orange
-    }
-
-    /// A card's heading: the provider's title, and the pi login in
-    /// parentheses when more than one login of that kind shows, so two
-    /// OpenRouter cards read "OpenRouter (openrouter)" and "OpenRouter
-    /// (orfree)". One login keeps the plain provider title.
-    private static func cardTitle(_ providerTitle: String, login: String, showing: Int) -> String {
-        showing > 1 ? "\(providerTitle) (\(login))" : providerTitle
     }
 
     // MARK: - Links

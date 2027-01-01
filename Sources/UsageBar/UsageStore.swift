@@ -40,8 +40,8 @@ final class UsageStore: ObservableObject {
     /// through the model's open-URL edge, the default browser here.
     let model: BarSnapshotModel
 
-    /// The running bar's refresh: holds the poll results, asks the
-    /// providers no more than once per `refreshSeconds`, and writes the
+    /// The running bar's refresh: holds the last reader answer, asks
+    /// the reader no more than once per `refreshSeconds`, and writes the
     /// Snapshot file after every refresh (see `SnapshotRefresher`).
     private let refresher: SnapshotRefresher
     /// Whether the Popup is open, mirrored from the model bar-kit's
@@ -53,16 +53,18 @@ final class UsageStore: ObservableObject {
     private let displaysAsleep = LockedFlag()
     private var scheduleTask: Task<Void, Never>?
 
-    /// The app's store. `poll` is the providers, asked through the
+    /// The app's store. `fetch` is the reader ask, through the
     /// refresher; `model` is where each refresh's Snapshot goes. The app
     /// passes neither and starts the settings watcher and the refresh
-    /// schedule at once; a test passes its own poll and model and
+    /// schedule at once; a test passes its own fetch and model and
     /// `startsAutomatically: false`, then drives `refresh` itself.
     init(
         config: Config = Config.load(),
         settingsFile: URL = Config.defaultPath,
         snapshotFile: SnapshotFile = SnapshotFile(),
-        poll: @escaping @Sendable (Config) async -> Poll = { await Poller.poll(config: $0) },
+        fetch: @escaping @Sendable (Config, Bool) async -> Result<PiChainsAnswer, PiChainsReaderError> = { config, refresh in
+            await PiChainsReader().answer(config: config, refresh: refresh)
+        },
         model: BarSnapshotModel? = nil,
         startsAutomatically: Bool = true
     ) {
@@ -83,7 +85,7 @@ final class UsageStore: ObservableObject {
         }
         self.model = model
         let refresher = SnapshotRefresher(
-            config: config, snapshotFile: snapshotFile, poll: poll
+            config: config, snapshotFile: snapshotFile, fetch: fetch
         )
         self.refresher = refresher
 
@@ -94,7 +96,7 @@ final class UsageStore: ObservableObject {
 
         // A settings change saved from outside the menu (`usage-bar-config
         // set`) replaces the settings file by a rename; the refresher
-        // watches for that through bar-kit, reloads, polls at once with
+        // watches for that through bar-kit, reloads, asks at once with
         // the new settings and hands back the outcome applied below.
         // [weak self] is needed here, not only in the inner closure:
         // the Task captures self implicitly for the whole closure, so
@@ -121,9 +123,9 @@ final class UsageStore: ObservableObject {
         // Popup view to the model and mirrored above, or the status
         // page's wanted marker under a minute old, which the schedule
         // reads itself), every 60 otherwise, and none while the displays
-        // sleep. What a refresh asks the providers is the refresher's
+        // sleep. What a refresh asks the reader is the refresher's
         // affair: no more than once per `refreshSeconds`, writing the
-        // same results again in between so the Snapshot file's
+        // same held answer again in between so the Snapshot file's
         // generatedAt stays fresh.
         let schedule = RefreshSchedule(
             source: "usage-bar",
@@ -140,16 +142,15 @@ final class UsageStore: ObservableObject {
         }
     }
 
-    /// One refresh: the refresher asks the providers if due, writes the
+    /// One refresh: the refresher asks the reader if due, writes the
     /// Snapshot file either way, and hands back the Snapshot it built
-    /// from the results it holds, which `apply` gives to bar-kit's
-    /// model. A failed Snapshot file write is only reported on standard
-    /// error beside it, and the next refresh retries the write from the
-    /// same held results, so the menu still shows what the providers
-    /// answered. The Popup's Refresh button calls this with
-    /// `forceAsk: true`: the person's own tap asks the providers at
-    /// once, even inside `refreshSeconds` (the limit binds the
-    /// schedule, not the tap).
+    /// from what it holds, which `apply` gives to bar-kit's model. A
+    /// failed Snapshot file write is only reported on standard error
+    /// beside it, and the next refresh retries the write from the same
+    /// held answer, so the menu still shows what the reader answered.
+    /// The Popup's Refresh button calls this with `forceAsk: true`: the
+    /// person's own tap asks the reader at once, with a refresh, even
+    /// inside `refreshSeconds` (the limit binds the schedule, not the tap).
     func refresh(forceAsk: Bool = false) async {
         let outcome = await refresher.refresh(now: Date(), forceAsk: forceAsk)
         apply(outcome)

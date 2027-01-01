@@ -39,7 +39,7 @@ final class UsageTests: XCTestCase {
         let text = MenuBarLabel.text(
             provider: .openCodeGo,
             windows: [
-                UsageWindow(id: "rolling", label: "5 Hour", usedFraction: 0.12, resetsAt: nil),
+                UsageWindow(id: "five_hour", label: "5 Hour", usedFraction: 0.12, resetsAt: nil),
                 UsageWindow(id: "weekly", label: "Weekly", usedFraction: 0.40, resetsAt: nil),
                 UsageWindow(id: "monthly", label: "Monthly", usedFraction: 0.72, resetsAt: nil),
             ],
@@ -205,6 +205,8 @@ final class UsageTests: XCTestCase {
         )
     }
 
+    // Windows in the reader's ids, which `MenuBarLabel` reads since the
+    // bar draws the reader's answer.
     private func claudeWindows(fiveHour: Double? = nil, weekly: Double? = nil) -> [UsageWindow] {
         var windows: [UsageWindow] = []
         if let fiveHour {
@@ -214,7 +216,7 @@ final class UsageTests: XCTestCase {
         }
         if let weekly {
             windows.append(UsageWindow(
-                id: "seven_day", label: "Weekly", usedFraction: weekly, resetsAt: nil
+                id: "weekly", label: "Weekly", usedFraction: weekly, resetsAt: nil
             ))
         }
         return windows
