@@ -5,7 +5,8 @@ balance is used. With no configuration its label is Claude's five-hour then week
 its menu holds one card per login pi-chains' usage reader reports: Claude, OpenCode Go,
 Gemini, Muse Code, every ChatGPT (Codex) seat, and every OpenRouter and Token Harbor login. A provider
 with several logins gets one card per login, titled with the pi login when more than one shows,
-such as `OpenRouter (orfree)`; with one login the title is the plain provider name. It
+such as `OpenRouter (orfree)`; with one login the title is the plain provider name. A login
+of a provider usage-bar does not know gets no card, and the other cards go on showing. It
 asks no provider for usage and reads no sign-in itself. Instead it runs pi-chains' usage reader,
 `pi-chains-usage.mjs --json`. The reader is found in `git/github.com/bradley-mankoff/pi-chains/bin/`
 inside the folder holding the configured sign-in file, by default `~/.pi/agent`, and that folder
@@ -68,9 +69,9 @@ To remove it, run `launchctl bootout gui/$(id -u)/com.bradley-mankoff.usagebar`,
 usage-bar reads `~/.config/usage-bar/config.json` when it launches and watches it while
 running: a saved change is picked up within a few seconds and the reader is asked at
 once with the new settings, with no restart. Every key is optional: without a file the bar
-shows every login the reader reports, labels itself with Claude, finds the reader in
-the folder holding `piAuthFile` (by default `~/.pi/agent`) and refreshes every minute while
-the displays are awake.
+shows every login the reader reports for a provider it knows, labels itself with
+Claude, finds the reader in the folder holding `piAuthFile` (by default `~/.pi/agent`)
+and refreshes every minute while the displays are awake.
 
 The installer also puts `usage-bar-snapshot` and `usage-bar-config` in `~/.local/bin`.
 

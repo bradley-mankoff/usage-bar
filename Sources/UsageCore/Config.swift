@@ -74,13 +74,13 @@ public struct Config: Equatable, Sendable {
     /// follows in this order.
     public static let defaultProviders: [Provider] = Provider.allCases
 
-    /// The fewest seconds between asking the providers: the Snapshot file
+    /// The fewest seconds between asking pi-chains' reader: the Snapshot file
     /// is read by the status page and pi's footer, so its numbers are no
-    /// more than about a minute old, and the providers are never asked
+    /// more than about a minute old, and the reader is never asked
     /// more often than that.
     public static let minimumRefreshSeconds = 60
 
-    /// The most seconds between asking the providers: the settings window's
+    /// The most seconds between asking pi-chains' reader: the settings window's
     /// refresh interval runs from one minute to one hour, so the bar never
     /// holds a longer one.
     public static let maximumRefreshSeconds = 3600

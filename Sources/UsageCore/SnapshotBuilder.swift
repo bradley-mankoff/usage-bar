@@ -90,7 +90,7 @@ public enum SnapshotBuilder {
         build(config: config, answer: nil, readerError: nil, now: now, firstFetchDone: false)
     }
 
-    /// What one login draws under this Bead's rules: its last numbers
+    /// What one login draws: its last numbers
     /// when signed out while a window reset is still ahead, and nothing
     /// when signed out otherwise; no card for Muse Code when a good check
     /// reports no window; its numbers when the check is good or failed

@@ -210,7 +210,7 @@ final class SnapshotRefresherTests: XCTestCase {
         XCTAssertEqual(metersSubtitle(renewed), "Max")
     }
 
-    func testAFifteenSecondRewriteDoesNotMoveWhenTheProvidersWereLastAsked() async throws {
+    func testAFifteenSecondRewriteDoesNotMoveWhenTheReaderWasLastAsked() async throws {
         let stub = FetchStub(results: [.success(answer(claudeFraction: 0.12, weeklyFraction: 0.40))])
         let refresher = makeRefresher(stub: stub)
         _ = await refresher.refresh(now: start)
@@ -257,7 +257,7 @@ final class SnapshotRefresherTests: XCTestCase {
         for _ in 0..<1000 where gated.count == 0 {
             try await Task.sleep(nanoseconds: 1_000_000)
         }
-        XCTAssertEqual(gated.count, 1, "the first refresh asked the providers")
+        XCTAssertEqual(gated.count, 1, "the first refresh asked the reader")
 
         // The Refresh button tapped while that ask is still running.
         let second = Task {
