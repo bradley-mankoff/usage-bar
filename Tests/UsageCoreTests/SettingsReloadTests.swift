@@ -5,12 +5,12 @@ import BarSnapshot
 
 /// The running bar's settings pickup, at the refresher seam the app's
 /// store uses: replacing the settings file by a rename — as
-/// `usage-bar-config set` does — reloads it and polls with the new
-/// settings within a few seconds, with no restart. A counting stub
-/// stands in for the providers at the system's edge and records the
-/// config each poll was made with.
+/// `usage-bar-config set` does — reloads it and asks the reader with
+/// the new settings within a few seconds, with no restart. A counting
+/// stub stands in for the reader at the system's edge and records the
+/// config each ask was made with.
 final class SettingsReloadTests: XCTestCase {
-    func testReplacingTheSettingsFileByRenameReloadsItAndPollsWithTheNewSettings() async throws {
+    func testReplacingTheSettingsFileByRenameReloadsItAndAsksWithTheNewSettings() async throws {
         let folder = try makeTemporaryFolder(named: "usage-bar-settings-reload")
         let home = try makeTemporaryFolder(named: "usage-bar-settings-home")
 
@@ -19,19 +19,19 @@ final class SettingsReloadTests: XCTestCase {
         try writeSettings(to: configFile, authPath: authPath,
                           providers: [.claude], menuBar: .claude, refreshSeconds: 60)
 
-        let polledConfigs = Locked<[Config]>([])
+        let askedConfigs = Locked<[Config]>([])
         let outcomes = Locked<[SnapshotRefresher.Outcome]>([])
         let refresher = SnapshotRefresher(
             config: Config.load(from: configFile),
             snapshotFile: SnapshotFile(homeDirectory: home),
-            poll: { config in
-                polledConfigs.mutate { $0.append(config) }
-                return Poll(claude: nil, openCodeGo: nil, codexSeats: [])
+            fetch: { config, _ in
+                askedConfigs.mutate { $0.append(config) }
+                return .success(PiChainsAnswer(checkedAt: nil, logins: []))
             }
         )
         let start = Date(timeIntervalSince1970: 1_700_000_000)
         _ = await refresher.refresh(now: start)
-        XCTAssertEqual(polledConfigs.value.first?.providers, [.claude])
+        XCTAssertEqual(askedConfigs.value.first?.providers, [.claude])
 
         await refresher.startWatchingSettingsFile(
             configFile, now: { Date() },
@@ -45,21 +45,21 @@ final class SettingsReloadTests: XCTestCase {
                           providers: [.codex], menuBar: .codex, refreshSeconds: 120)
         XCTAssertEqual(rename(replacement.path, configFile.path), 0)
 
-        // The watcher settles briefly, then reloads and polls at once:
-        // within a few seconds the new settings were polled with.
+        // The watcher settles briefly, then reloads and asks at once:
+        // within a few seconds the new settings were asked with.
         try await waitUntil { !outcomes.value.isEmpty }
 
         let outcome = try XCTUnwrap(outcomes.value.last, "the store was handed a refresh within a few seconds")
         XCTAssertEqual(outcome.usageSnapshot.snapshot.refreshSeconds, 120,
                        "the Snapshot the store is handed carries the new interval")
-        XCTAssertEqual(polledConfigs.value.last?.providers, [.codex],
-                       "the providers were polled with the new settings, with no restart")
-        XCTAssertEqual(polledConfigs.value.last?.menuBar, .codex)
-        XCTAssertEqual(polledConfigs.value.last?.refreshSeconds, 120)
-        XCTAssertEqual(polledConfigs.value.last?.piAuthFile.path, authPath)
+        XCTAssertEqual(askedConfigs.value.last?.providers, [.codex],
+                       "the reader was asked with the new settings, with no restart")
+        XCTAssertEqual(askedConfigs.value.last?.menuBar, .codex)
+        XCTAssertEqual(askedConfigs.value.last?.refreshSeconds, 120)
+        XCTAssertEqual(askedConfigs.value.last?.piAuthFile.path, authPath)
     }
 
-    func testReloadPollsWithTheNewSettingsEvenWhenAScheduledRefreshIntervenesDuringTheReload() async throws {
+    func testReloadAsksWithTheNewSettingsEvenWhenAScheduledRefreshIntervenesDuringTheReload() async throws {
         let folder = try makeTemporaryFolder(named: "usage-bar-settings-reload-gap")
         let home = try makeTemporaryFolder(named: "usage-bar-settings-gap-home")
 
@@ -71,11 +71,11 @@ final class SettingsReloadTests: XCTestCase {
         try writeSettings(to: newConfigFile, authPath: authPath,
                           providers: [.codex], menuBar: .codex, refreshSeconds: 120)
 
-        let gated = GatedPoll()
+        let gated = GatedFetch()
         let refresher = SnapshotRefresher(
             config: Config.load(from: configFile),
             snapshotFile: SnapshotFile(homeDirectory: home),
-            poll: { config in await gated.poll(config) }
+            fetch: { config, refresh in await gated.fetch(config, refresh: refresh) }
         )
         let start = Date(timeIntervalSince1970: 1_700_000_000)
 
@@ -86,11 +86,11 @@ final class SettingsReloadTests: XCTestCase {
         XCTAssertEqual(gated.configs.first?.providers, [.claude])
 
         // The settings change mid-ask. The reload must not settle for
-        // joining an ask that started under the old settings: it polls
+        // joining an ask that started under the old settings: it asks
         // with the new settings at once.
         let reload = Task { await refresher.reloadSettings(from: newConfigFile, now: start.addingTimeInterval(10)) }
         try await Task.sleep(nanoseconds: 100_000_000)
-        gated.release(poll(claudeFraction: 0.12))
+        gated.release(.success(answer(claudeFraction: 0.12)))
         // A scheduled (forced) refresh intervenes in the gap between the
         // old ask finishing and the reload asking again.
         let intervening = Task { await refresher.refresh(now: start.addingTimeInterval(20), forceAsk: true) }
@@ -99,7 +99,7 @@ final class SettingsReloadTests: XCTestCase {
         XCTAssertEqual(gated.configs.last?.providers, [.codex],
                        "the ask after the swap was made with the new settings, not the old ones")
         XCTAssertEqual(gated.configs.last?.refreshSeconds, 120)
-        gated.release(poll(claudeFraction: 0.50))
+        gated.release(.success(answer(claudeFraction: 0.50)))
 
         let reloadOutcome = await reload.value
         _ = await scheduled.value
@@ -108,9 +108,16 @@ final class SettingsReloadTests: XCTestCase {
                        "the reload hands back a Snapshot with the new interval")
         XCTAssertEqual(gated.count, 2, "exactly the old ask and the new-settings ask")
         XCTAssertEqual(gated.configs.map(\.providers), [[.claude], [.codex]])
-        let claude = try XCTUnwrap(reloadOutcome.poll.claude)
-        XCTAssertEqual(try claude.get().windows.first?.usedFraction, 0.50,
-                       "the reload hands back the new-settings poll, not the old ask's answer")
+        // The old ask was the scheduled one, so it passed no refresh.
+        // The new-settings ask may be the reload's own (no refresh) or
+        // the intervening forced refresh's (with one), whichever starts
+        // it first after the swap; both are asserted only by count and
+        // config above, since which one wins is a race.
+        XCTAssertEqual(gated.refreshFlags.first, false,
+                       "the scheduled ask under the old settings passes no refresh")
+        let held = try XCTUnwrap(reloadOutcome.answer)
+        XCTAssertEqual(held.logins.first?.windows.first?.usedFraction, 0.50,
+                       "the reload hands back the new-settings answer, not the old ask's answer")
     }
 
     /// A temporary folder removed when the test ends, named for the test
@@ -135,13 +142,17 @@ final class SettingsReloadTests: XCTestCase {
             .write(to: configFile)
     }
 
-    private func poll(claudeFraction: Double) -> Poll {
-        Poll(
-            claude: .success(SubscriptionUsage(name: "Claude", plan: "Max", windows: [
-                UsageWindow(id: "five_hour", label: "5 Hour", usedFraction: claudeFraction, resetsAt: nil),
-            ])),
-            openCodeGo: nil, codexSeats: []
-        )
+    private func answer(claudeFraction: Double) -> PiChainsAnswer {
+        PiChainsAnswer(checkedAt: nil, logins: [
+            PiChainsAnswer.Login(
+                id: "claude", provider: "claude",
+                piLogins: ["anthropic", "claude-bridge"], plan: "Max", accountName: nil,
+                windows: [
+                    PiChainsAnswer.Window(id: "five_hour", usedFraction: claudeFraction, resetsAt: nil, checkedAt: nil),
+                ],
+                balance: nil,
+                check: PiChainsAnswer.Check(state: "good", checkedAt: nil, reason: nil)),
+        ])
     }
 
     private func waitUntil(_ condition: () -> Bool) async throws {

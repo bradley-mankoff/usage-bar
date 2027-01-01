@@ -39,7 +39,7 @@ extension Config {
                 ),
                 SettingsField(
                     id: "refreshSeconds", name: "Refresh every",
-                    help: "How often the bar asks the providers for fresh usage.",
+                    help: "How often the bar asks pi-chains for fresh usage.",
                     group: "Usage", kind: .number,
                     value: .number(Double(refreshSeconds)),
                     min: Double(Self.minimumRefreshSeconds),

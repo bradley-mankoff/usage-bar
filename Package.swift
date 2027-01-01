@@ -28,7 +28,7 @@ let package = Package(
             ],
             path: "Sources/UsageBar"
         ),
-        // The snapshot program: one fresh poll printed as one Bar Snapshot.
+        // The snapshot program: one fresh reader ask printed as one Bar Snapshot.
         // It links UsageCore and bar-kit's Foundation-only BarSnapshot,
         // never SwiftUI, so it starts without a window server.
         .executableTarget(

@@ -4,7 +4,7 @@ import Foundation
 
 /// Every test here loads a config the way the app does: from a JSON file.
 final class ConfigTests: XCTestCase {
-    func testWithNoConfigFileEveryProviderIsPolledInItsUsualOrder() {
+    func testWithNoConfigFileEveryProviderShowsInItsUsualOrder() {
         let config = Config.load(from: missingConfigFile())
 
         XCTAssertEqual(config.shownProviders,
@@ -17,7 +17,7 @@ final class ConfigTests: XCTestCase {
         XCTAssertEqual(config.menuBar, .claude)
     }
 
-    func testWithNoConfigFileTheBarReadsPisAuthFile() {
+    func testWithNoConfigFilePiAuthFileDefaultsToPisUsualPath() {
         let config = Config.load(from: missingConfigFile())
 
         XCTAssertEqual(config.piAuthFile.path, NSHomeDirectory() + "/.pi/agent/auth.json")
